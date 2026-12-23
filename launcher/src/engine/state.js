@@ -4,7 +4,7 @@ import path from 'node:path';
 import { at, readJson, writeJson } from './paths.js';
 
 /** Where Potato's Cafe is, known from the start. The part inside of the game knows the same address. */
-export const CAFE = 'play.potato-sm.net';
+export const CAFE = 'play.potato-smp.net';
 
 const DEFAULTS = {
 	v: 4,

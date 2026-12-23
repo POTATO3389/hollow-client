@@ -69,7 +69,7 @@ switches them off by itself.
 
 ## Potato's Cafe
 
-The address `play.potato-sm.net` is built in, so the server is one click away in the launcher and on the home screen. On the
+The address `play.potato-smp.net` is built in, so the server is one click away in the launcher and on the home screen. On the
 Cafe, Hollow also shows the chapters, candles and goals of the story.
 
 **CafeLink** is the plugin that makes this work. It is only for the server, players do not need it:
