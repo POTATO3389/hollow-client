@@ -1,0 +1,181 @@
+import crypto from 'node:crypto';
+import http from 'node:http';
+import { get, HttpError } from './net.js';
+import * as state from './state.js';
+
+// Tests talk to a stand-in for these; a finished launcher always uses the real ones.
+const at = (name, url) => (process.env.HOLLOW_TEST_AUTH ? `${process.env.HOLLOW_TEST_AUTH}/${name}` : url);
+const AUTHORIZE = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize';
+const TOKEN = () => at('token', 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token');
+const DEVICE = () => at('devicecode', 'https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode');
+const XBL = () => at('xbl', 'https://user.auth.xboxlive.com/user/authenticate');
+const XSTS = () => at('xsts', 'https://xsts.auth.xboxlive.com/xsts/authorize');
+const MC = () => at('mc', 'https://api.minecraftservices.com');
+const SCOPE = 'XboxLive.signin offline_access';
+
+/** How secrets are written to disk. The window part of the launcher replaces this with the system's own safe. */
+export const safe = { ready: () => false, seal: s => s, open: s => s };
+
+export class SignInError extends Error {}
+
+const XERR = {
+	2148916227: 'This account is banned from Xbox.',
+	2148916229: 'A parent has to allow online play for this account first.',
+	2148916233: 'This Microsoft account has no Xbox profile yet. Sign in once on xbox.com, then try again.',
+	2148916235: 'Xbox is not available in the country of this account.',
+	2148916236: 'This account has to prove its age on xbox.com first.',
+	2148916237: 'This account has to prove its age on xbox.com first.',
+	2148916238: 'This account belongs to a child and has to be added to a family first.',
+};
+
+export const clientId = () => state.load().settings.clientId.trim();
+
+async function form(url, fields) {
+	try {
+		return await get(url, { form: fields, tries: 2 });
+	} catch (e) {
+		if (!(e instanceof HttpError)) throw e;
+		let j = {};
+		try { j = JSON.parse(e.body); } catch { /* not JSON */ }
+		const err = new SignInError(j.error === 'unauthorized_client' || j.error === 'invalid_client' ? 'Microsoft does not know this client ID.' : (j.error_description || `Microsoft answered with ${e.status}`).split(/\r?\n/)[0]);
+		err.code = j.error;
+		throw err;
+	}
+}
+
+/** Signs in with the browser. open(url) shows the page; resolves with the finished account. */
+export async function browser(open, { signal, tell = () => {} } = {}) {
+	const id = clientId();
+	if (!id) throw new SignInError('No client ID yet');
+	const verifier = crypto.randomBytes(48).toString('base64url'), check = crypto.randomBytes(16).toString('base64url');
+	const server = http.createServer();
+	await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok));
+	const redirect = `http://localhost:${server.address().port}`;
+	const url = `${AUTHORIZE}?${new URLSearchParams({ client_id: id, response_type: 'code', redirect_uri: redirect, response_mode: 'query', scope: SCOPE, state: check, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', prompt: 'select_account' })}`;
+	tell({ text: 'Waiting for your browser' });
+	try {
+		const code = await new Promise((resolve, reject) => {
+			const timer = setTimeout(() => reject(new SignInError('Nobody signed in, so Hollow stopped waiting.')), 10 * 60_000);
+			signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new SignInError('Cancelled')); }, { once: true });
+			server.on('request', (req, res) => {
+				const u = new URL(req.url, redirect), q = u.searchParams;
+				if (u.pathname !== '/' || (!q.get('code') && !q.get('error'))) { res.writeHead(404).end(); return; }
+				const fine = q.get('state') === check && q.get('code');
+				res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'", connection: 'close' });
+				res.end(PAGE(fine ? 'You are signed in' : 'That did not work', fine ? 'You can close this page and go back to Hollow.' : 'Go back to Hollow and try again.'));
+				if (q.get('state') !== check) return;
+				clearTimeout(timer);
+				q.get('code') ? resolve(q.get('code')) : reject(new SignInError(q.get('error') === 'access_denied' ? 'Cancelled' : q.get('error_description') || q.get('error')));
+			});
+			open(url);
+		});
+		tell({ text: 'Signing in' });
+		return await finish(await form(TOKEN(), { client_id: id, grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: verifier, scope: SCOPE }), tell);
+	} finally {
+		server.close();
+		server.closeAllConnections?.();
+	}
+}
+
+/** Signs in with a short code on another page or device. show({ code, url }) displays it. */
+export async function device(show, { signal, tell = () => {} } = {}) {
+	const id = clientId();
+	if (!id) throw new SignInError('No client ID yet');
+	const d = await form(DEVICE(), { client_id: id, scope: SCOPE });
+	show({ code: d.user_code, url: d.verification_uri });
+	const until = Date.now() + d.expires_in * 1000;
+	for (let wait = d.interval || 5; Date.now() < until;) {
+		await new Promise(r => setTimeout(r, wait * 1000));
+		if (signal?.aborted) throw new SignInError('Cancelled');
+		try {
+			return await finish(await form(TOKEN(), { client_id: id, grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: d.device_code }), tell);
+		} catch (e) {
+			if (e.code === 'slow_down') wait += 5;
+			else if (e.code !== 'authorization_pending') throw e;
+		}
+	}
+	throw new SignInError('The code has expired. Try again.');
+}
+
+/** From a Microsoft token to a Minecraft account. */
+async function finish(ms, tell) {
+	tell({ text: 'Asking Xbox' });
+	const xbl = await get(XBL(), { json: { Properties: { AuthMethod: 'RPS', SiteName: 'user.auth.xboxlive.com', RpsTicket: `d=${ms.access_token}` }, RelyingParty: 'http://auth.xboxlive.com', TokenType: 'JWT' } });
+	let xsts;
+	try {
+		xsts = await get(XSTS(), { json: { Properties: { SandboxId: 'RETAIL', UserTokens: [xbl.Token] }, RelyingParty: 'rp://api.minecraftservices.com/', TokenType: 'JWT' } });
+	} catch (e) {
+		let j = {};
+		try { j = JSON.parse(e.body); } catch { /* not JSON */ }
+		if (j.XErr) throw new SignInError(XERR[j.XErr] || `Xbox refused this account (${j.XErr})`);
+		throw e;
+	}
+	tell({ text: 'Asking Minecraft' });
+	let mc;
+	try {
+		mc = await get(`${MC()}/authentication/login_with_xbox`, { json: { identityToken: `XBL3.0 x=${xsts.DisplayClaims.xui[0].uhs};${xsts.Token}` } });
+	} catch (e) {
+		if (e.status === 403) throw new SignInError('Mojang has not approved this client ID yet. Until then, play through the Minecraft Launcher.');
+		throw e;
+	}
+	const bearer = { authorization: `Bearer ${mc.access_token}` };
+	let profile;
+	try {
+		profile = await get(`${MC()}/minecraft/profile`, { headers: bearer });
+	} catch (e) {
+		if (e.status === 404) throw new SignInError('This account does not own Minecraft: Java Edition.');
+		throw e;
+	}
+	const skin = profile.skins?.find(s => s.state === 'ACTIVE');
+	return { uuid: profile.id, name: profile.name, skin: skin?.url?.replace(/^http:/, 'https:') || null, xuid: xsts.DisplayClaims.xui[0].xid || '', refresh: ms.refresh_token, token: mc.access_token, until: Date.now() + (mc.expires_in - 600) * 1000 };
+}
+
+// The keys stay in memory; on disk they are sealed by the operating system, or not kept at all.
+const keys = new Map();
+
+export function keep(a) {
+	const s = state.load(), { refresh, token, until, ...open } = a;
+	keys.set(a.uuid, { refresh, token, until });
+	open.sealed = safe.ready() ? safe.seal(JSON.stringify({ refresh, token, until })) : null;
+	open.client = clientId();
+	s.accounts = [...s.accounts.filter(x => x.uuid !== a.uuid), open];
+	s.account = a.uuid;
+	state.save();
+	return open;
+}
+
+export function forget(uuid) {
+	const s = state.load();
+	keys.delete(uuid);
+	s.accounts = s.accounts.filter(a => a.uuid !== uuid);
+	if (s.account === uuid) s.account = s.accounts[0]?.uuid || null;
+	state.save();
+}
+
+export const account = () => { const s = state.load(); return s.accounts.find(a => a.uuid === s.account) || null; };
+
+const again = () => Object.assign(new SignInError('Your sign-in has run out.'), { code: 'SIGNIN' });
+
+/** The account with a key that is good for the next hours. Without a connection the old key stays: worlds of your own do not need a new one. */
+export async function player() {
+	const a = account();
+	if (!a) return null;
+	let k = keys.get(a.uuid);
+	if (!k && a.sealed && safe.ready()) {
+		try { k = JSON.parse(safe.open(a.sealed)); keys.set(a.uuid, k); } catch { /* sealed on another computer */ }
+	}
+	if (!k) throw again();
+	if (Date.now() < k.until) return { name: a.name, uuid: a.uuid, xuid: a.xuid, token: k.token };
+	let fresh;
+	try {
+		fresh = await finish(await form(TOKEN(), { client_id: a.client || clientId(), grant_type: 'refresh_token', refresh_token: k.refresh, scope: SCOPE }), () => {});
+	} catch (e) {
+		if (e.code === 'invalid_grant' || e.code === 'interaction_required') throw again();
+		if (e instanceof SignInError || (e instanceof HttpError && e.status < 500)) throw e;
+		return { name: a.name, uuid: a.uuid, xuid: a.xuid, token: k.token };
+	}
+	keep(fresh);
+	return { name: fresh.name, uuid: fresh.uuid, xuid: fresh.xuid, token: fresh.token };
+}
+
+const PAGE = (title, text) => `<!doctype html><html lang="en"><meta charset="utf-8"><title>Hollow Client</title><style>html{height:100%;background:#0c0718 radial-gradient(60% 60% at 50% 45%,#2b1658,#0c0718)}body{height:100%;margin:0;display:grid;place-content:center;text-align:center;font:500 16px/1.5 Figtree,"Segoe UI",system-ui,sans-serif;color:#b9a8e0}h1{margin:0 0 6px;font:600 30px/1.2 "Chakra Petch","Segoe UI",system-ui,sans-serif;color:#f5eeff}i{display:block;width:22px;height:22px;margin:0 auto 26px;background:linear-gradient(135deg,#efe3ff,#a66bff 45%,#5b22c4);transform:rotate(45deg);box-shadow:0 0 42px #a66bff}</style><i></i><h1>${title}</h1><div>${text}</div></html>`;

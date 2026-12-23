@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "hollowclient",
+  "version": "${version}",
+  "name": "Hollow Client",
+  "description": "An amethyst client: a new home screen, a HUD you arrange yourself and the features you'd usually need thirty mods for. No cheats.",
+  "authors": ["Potato"],
+  "license": "MIT",
+  "icon": "assets/hollowclient/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.hollow.Hollow"]
+  },
+  "mixins": ["hollowclient.mixins.json"],
+  "depends": {
+    "fabricloader": "${loader_range}",
+    "minecraft": "${mc_range}",
+    "java": "${java_range}",
+    "fabric-api": "*"
+  }
+}

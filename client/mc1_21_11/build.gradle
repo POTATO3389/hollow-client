@@ -1,0 +1,33 @@
+plugins { id 'net.fabricmc.fabric-loom-remap' }
+version = rootProject.version
+ext.mc = 12111
+ext.java = 21
+// The code is written with the 26.x names; these are the older names for the same things.
+ext.renames = [
+	'net.minecraft.client.renderer.state.level.LevelRenderState': 'net.minecraft.client.renderer.state.LevelRenderState',
+	'net.minecraft.client.renderer.state.level.BlockOutlineRenderState': 'net.minecraft.client.renderer.state.BlockOutlineRenderState',
+	'GuiGraphicsExtractor': 'GuiGraphics',
+	'com.mojang.renderpearl.api.pipeline.RenderPipeline': 'com.mojang.blaze3d.pipeline.RenderPipeline',
+	'com.mojang.renderpearl.api.pipeline.ShaderType': 'com.mojang.blaze3d.shaders.ShaderType',
+	'Lcom/mojang/renderpearl/api/pipeline/RenderPipeline': 'Lcom/mojang/blaze3d/pipeline/RenderPipeline',
+	'com.mojang.renderpearl.api.pipeline.BlendFunction': 'com.mojang.blaze3d.pipeline.BlendFunction',
+	'com.mojang.renderpearl.api.vertex.VertexFormat': 'com.mojang.blaze3d.vertex.VertexFormat',
+	'com.mojang.renderpearl.api.buffers.GpuBuffer': 'com.mojang.blaze3d.buffers.GpuBuffer',
+	'com.mojang.renderpearl.api.textures.FilterMode': 'com.mojang.blaze3d.textures.FilterMode',
+	'com.mojang.renderpearl.api.textures.GpuTexture': 'com.mojang.blaze3d.textures.GpuTexture',
+	'com.mojang.renderpearl.api.textures.GpuTextureView': 'com.mojang.blaze3d.textures.GpuTextureView',
+	'net.minecraft.client.renderer.state.gui.GuiRenderState': 'net.minecraft.client.gui.render.state.GuiRenderState',
+	'net.minecraft.client.renderer.state.gui.GuiElementRenderState': 'net.minecraft.client.gui.render.state.GuiElementRenderState',
+	'guiRenderState.addGuiElement': 'guiRenderState.submitGuiElement',
+	'raw.text': 'raw.drawString',
+	'raw.item': 'raw.renderItem',
+	'raw.itemDecorations': 'raw.renderItemDecorations',
+]
+ext.props = [minecraft_version: '1.21.11', mc_range: '~1.21.11', loader_range: '>=0.18.0', java_range: '>=21']
+dependencies {
+	minecraft "com.mojang:minecraft:1.21.11"
+	mappings loom.officialMojangMappings()
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	modImplementation "net.fabricmc.fabric-api:fabric-api:0.141.7+1.21.11"
+}
+apply from: rootProject.file('gradle/common.gradle')

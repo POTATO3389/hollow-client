@@ -1,0 +1,18 @@
+# made by the builds
+node_modules/
+.gradle/
+/client/build/
+/client/mc*/build/
+/client/run/
+/cafe/build/
+/launcher/dist/
+/launcher/out/
+/launcher/electron/
+/launcher/assets/mods/
+
+# made by editors and computers
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log

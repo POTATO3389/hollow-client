@@ -1,0 +1,45 @@
+{
+    "targets": {"swap": {}, "old": {"persistent": true}},
+    "passes": [
+        {
+            //#if MC >= 260401
+            "vertex_shader": "minecraft:core/screentriangle",
+            //#else
+            "vertex_shader": "minecraft:core/screenquad",
+            //#endif
+            "fragment_shader": "hollowclient:post/trails",
+            "inputs": [
+                {"sampler_name": "In", "target": "minecraft:main"},
+                {"sampler_name": "Old", "target": "old"}
+            ],
+            "output": "swap",
+            "uniforms": {"TrailsConfig": [{"name": "Keep", "type": "vec4", "value": [0.0, 0.0, 0.0, 0.0]}]}
+        },
+        {
+            //#if MC >= 260401
+            "vertex_shader": "minecraft:core/screentriangle",
+            //#else
+            "vertex_shader": "minecraft:core/screenquad",
+            //#endif
+            "fragment_shader": "minecraft:post/blit",
+            "inputs": [
+                {"sampler_name": "In", "target": "swap"}
+            ],
+            "output": "old",
+            "uniforms": {"BlitConfig": [{"name": "ColorModulate", "type": "vec4", "value": [1.0, 1.0, 1.0, 1.0]}]}
+        },
+        {
+            //#if MC >= 260401
+            "vertex_shader": "minecraft:core/screentriangle",
+            //#else
+            "vertex_shader": "minecraft:core/screenquad",
+            //#endif
+            "fragment_shader": "minecraft:post/blit",
+            "inputs": [
+                {"sampler_name": "In", "target": "swap"}
+            ],
+            "output": "minecraft:main",
+            "uniforms": {"BlitConfig": [{"name": "ColorModulate", "type": "vec4", "value": [1.0, 1.0, 1.0, 1.0]}]}
+        }
+    ]
+}

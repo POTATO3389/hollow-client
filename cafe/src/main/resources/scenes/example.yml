@@ -1,0 +1,24 @@
+# Play this with  /cafe play example
+# Stand where the camera should be, type /cafe here and click the line to copy it into "path".
+# A path with one stop is a still picture; with two or more the camera glides from one to the next.
+# Steps run one after another. "wait" is how many seconds pass before a step begins.
+
+skip: true      # players may hold Space to skip
+protect: true   # nobody is hurt while they watch
+
+steps:
+  - camera:
+      seconds: 8
+      path:
+        # x, y, z, turn, tilt. Numbers with ~ are counted from the player who watches.
+        - ["~-9", "~5", "~-9", -45, 22]
+        - ["~0", "~7", "~-12", 0, 26]
+        - ["~9", "~5", "~-9", 45, 22]
+  - wait: 1
+    say: { who: Potato, color: purple, text: "This is what a scene looks like." }
+  - wait: 3.5
+    say: { who: Potato, color: purple, text: "The camera flies, everyone stays where they are." }
+  - wait: 3.5
+    chapter: { number: Chapter I, title: A Quiet Evening, text: "One sentence about what happens now." }
+  - wait: 5.5
+    goal: { title: Light the campfire, steps: [Collect some wood, Bring it to the others] }

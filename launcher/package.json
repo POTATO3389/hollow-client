@@ -1,0 +1,22 @@
+{
+	"name": "hollow-client",
+	"productName": "Hollow Client",
+	"version": "1.0.2",
+	"private": true,
+	"type": "module",
+	"description": "An amethyst Minecraft client: every version, all of Modrinth, and a home in the Hollow.",
+	"license": "MIT",
+	"main": "dist/main.cjs",
+	"scripts": {
+		"build": "node build/build.mjs",
+		"start": "node build/build.mjs && electron .",
+		"test": "node --test test/unit.mjs",
+		"pack": "node build/build.mjs --release && node build/pack.mjs"
+	},
+	"devDependencies": {
+		"@electron/asar": "^4.3.4",
+		"esbuild": "^0.28.2",
+		"marked": "^18.4.4",
+		"resedit": "^3.1.1"
+	}
+}

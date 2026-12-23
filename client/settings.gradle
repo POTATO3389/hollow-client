@@ -1,0 +1,9 @@
+pluginManagement {
+	repositories {
+		maven { url = 'https://maven.fabricmc.net/' }
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+rootProject.name = 'hollow-client'
+include 'mc1_21_11', 'mc26_3', 'mc26_4'

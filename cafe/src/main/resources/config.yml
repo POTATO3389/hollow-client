@@ -1,0 +1,24 @@
+# CafeLink: the wire between this server and Hollow Client.
+# Change something and type /cafe reload.
+
+# The name Hollow shows for this server, and what it says when someone joins. Leave the greeting empty for none.
+name: Potato's Cafe
+greeting: Welcome back to the Cafe
+
+# Who sees chapters, goals, candles and markers of the story:
+#   everyone  all players
+#   friends   only the players who have candles (/cafe candles add <player>)
+story: everyone
+
+# Players without Hollow get chapters as normal titles, voices in the chat and the goal as a boss bar.
+others: true
+
+candles:
+  # How many candles somebody starts with.
+  start: 3
+  # Take one away whenever one of the friends dies. Off: only /cafe candles take does it.
+  lose-on-death: false
+
+# Features of Hollow that are not allowed here. The client switches them off by itself and says so.
+# Useful names: freelook, bright, zoom, outline, boxes, crystals, points, reach, combo, food, tps, light, peek
+not-allowed: []

@@ -1,0 +1,133 @@
+// Shared set-up for every Minecraft version. Sources live once in client/src and are run through a tiny preprocessor:
+//   //#if MC >= 260300 ... //#elif ... //#else ... //#endif
+// so the same modules compile against 1.21.11 and the 26.x line.
+import java.util.regex.Pattern
+
+def mc = project.ext.mc as int
+def renames = (project.ext.has('renames') ? project.ext.renames : [:]) as Map<String, String>
+def renamePatterns = renames.collect { k, v -> [Pattern.compile('(?<![\\w])' + Pattern.quote(k) + '(?![\\w])'), v] }
+
+def evalCond = { String expr ->
+	expr.split(/\|\|/).any { or ->
+		or.split(/&&/).every { and ->
+			def m = (and.trim() =~ /^MC\s*(>=|<=|==|!=|<|>)\s*(\d+)$/)
+			if (!m.matches()) throw new GradleException("Bad preprocessor condition: '$expr'")
+			int n = m.group(2) as int
+			switch (m.group(1)) {
+				case '>=': return mc >= n
+				case '<=': return mc <= n
+				case '==': return mc == n
+				case '!=': return mc != n
+				case '<': return mc < n
+				default: return mc > n
+			}
+		}
+	}
+}
+
+def process = { File f, boolean java ->
+	def out = new StringBuilder()
+	def stack = [] // [active, anyTaken, parentActive]
+	int no = 0
+	f.eachLine('UTF-8') { String line ->
+		no++
+		def t = line.trim()
+		boolean active = stack.every { it[0] }
+		if (t.startsWith('//#if ')) {
+			boolean c = active && evalCond(t.substring(6).trim())
+			stack << [c, c, active]
+			if (java) out.append('\n')
+		} else if (t.startsWith('//#elif ')) {
+			def s = stack.last()
+			boolean c = s[2] && !s[1] && evalCond(t.substring(8).trim())
+			s[0] = c; s[1] = s[1] || c
+			if (java) out.append('\n')
+		} else if (t == '//#else') {
+			def s = stack.last()
+			s[0] = s[2] && !s[1]; s[1] = true
+			if (java) out.append('\n')
+		} else if (t == '//#endif') {
+			stack.removeLast()
+			if (java) out.append('\n')
+		} else if (active) {
+			def l = line
+			if (java) renamePatterns.each { l = it[0].matcher(l).replaceAll(java.util.regex.Matcher.quoteReplacement(it[1])) }
+			out.append(l).append('\n')
+		} else if (java) out.append('\n') // keep line numbers so errors point at the template
+	}
+	if (stack) throw new GradleException("Unclosed //#if in $f")
+	return out.toString()
+}
+
+def srcRoot = rootProject.file('src')
+def release = project.hasProperty('release')
+def preOut = layout.buildDirectory.dir('pre').get().asFile
+
+tasks.register('preprocess') {
+	inputs.dir(srcRoot)
+	inputs.property('mc', mc)
+	inputs.property('release', release)
+	inputs.property('renames', renames.toString())
+	inputs.property('version', project.version.toString())
+	inputs.file(rootProject.file('gradle/common.gradle'))
+	outputs.dir(preOut)
+	def ver = project.version.toString()
+	def props = project.ext.props as Map
+	doLast {
+		project.delete(preOut)
+		srcRoot.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+			def rel = srcRoot.toPath().relativize(f.toPath()).toString()
+			def dst = new File(preOut, rel)
+			dst.parentFile.mkdirs()
+			def n = f.name
+			boolean java = n.endsWith('.java')
+			if (java || n.endsWith('.json') || n.endsWith('.vsh') || n.endsWith('.fsh') || n.endsWith('.glsl') || n.endsWith('.accesswidener')) {
+				def text = process(f, java)
+				// a finished build steps aside when another mod has changed the same spot, instead of stopping the game
+				if (release && n.endsWith('.mixins.json')) text = text.replaceAll(/"defaultRequire"\s*:\s*1/, '"defaultRequire": 0')
+				if (n == 'fabric.mod.json') { text = text.replace('${version}', ver); props.each { k, v -> text = text.replace('${' + k + '}', v.toString()) } }
+				if (text.trim().isEmpty()) return // whole file switched off for this version
+				dst.setText(text, 'UTF-8')
+			} else {
+				java.nio.file.Files.copy(f.toPath(), dst.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+			}
+		}
+	}
+}
+
+sourceSets {
+	main {
+		java.srcDirs = [new File(preOut, 'main/java')]
+		resources.srcDirs = [new File(preOut, 'main/resources')]
+	}
+}
+
+loom {
+	def aw = rootProject.file("access/${project.name}.accesswidener")
+	if (aw.exists()) accessWidenerPath = aw
+	runs {
+		configureEach { ideConfigGenerated(false) }
+		client {
+			client()
+			runDir = "../run/${project.name}"
+			vmArgs '-Xmx3G', '-Dhollow.dev=true', '-Dfabric.development=true'
+			programArgs '--username', 'Tester', '--width', '1280', '--height', '720'
+			if (project.hasProperty('gameArgs')) programArgs(project.property('gameArgs').toString().split(' '))
+			if (project.hasProperty('gameJvm')) vmArgs(project.property('gameJvm').toString().split(' '))
+		}
+	}
+}
+
+tasks.named('compileJava') { dependsOn 'preprocess' }
+tasks.named('processResources') { dependsOn 'preprocess' }
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+	options.release = project.ext.java as int
+	options.compilerArgs << '-Xlint:-options'
+}
+java {
+	sourceCompatibility = JavaVersion.toVersion(project.ext.java)
+	targetCompatibility = JavaVersion.toVersion(project.ext.java)
+}
+base.archivesName = "hollow-client-mc${project.ext.props.minecraft_version}"
+jar { from(rootProject.file('../LICENSE')) { rename { "LICENSE-hollow-client.txt" } } }

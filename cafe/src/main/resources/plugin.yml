@@ -1,0 +1,10 @@
+name: CafeLink
+version: '${version}'
+main: dev.hollow.cafe.CafeLink
+api-version: '26.3'
+description: Tells the story of Potato's Cafe to players with Hollow Client, and to everyone else with normal titles.
+authors: [Potato]
+permissions:
+  cafelink.admin:
+    description: Use /cafe
+    default: op
