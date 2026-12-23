@@ -1,5 +1,6 @@
 package dev.hollow.play;
 
+import dev.hollow.Hollow;
 import dev.hollow.compat.Mc;
 import dev.hollow.module.Module;
 import dev.hollow.module.Setting.*;
@@ -36,7 +37,10 @@ public final class Extras {
 			super("back", "Reconnect button", Cat.PLAY, "refresh-cw", true, "Go straight back to the server after losing the connection.");
 			ClientPlayConnectionEvents.INIT.register((h, mc) -> { if (mc.getCurrentServer() != null) last = mc.getCurrentServer(); });
 			ScreenEvents.AFTER_INIT.register((mc, s, w, h) -> {
-				if (!(s instanceof DisconnectedScreen) || !on() || last == null) return;
+				if (!(s instanceof DisconnectedScreen)) return;
+				// the launcher listens for this, and gets a new sign-in for the next start
+				if (s.getNarrationMessage().getString().contains(Component.translatable("disconnect.loginFailedInfo.invalidSession").getString())) Hollow.LOG.info("[Hollow] the sign-in has run out");
+				if (!on() || last == null) return;
 				//#if MC >= 260300
 				var list = Screens.getWidgets(s);
 				//#else

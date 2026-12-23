@@ -1,12 +1,16 @@
-import { S, app, btn, call, dialog, h, icon, on, raw, toast } from '../dom.js';
+import { S, app, btn, call, dialog, h, icon, on, profile, raw, tile, toast } from '../dom.js';
 
-const APPROVE = 'https://aka.ms/mce-reviewappid', AZURE = 'https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade';
+export const GUIDE = 'https://github.com/POTATO3389/hollow-client/blob/main/BUILDING.md#signing-in-without-the-minecraft-launcher';
 
-/** Everything around signing in: with Microsoft, or by letting the Minecraft Launcher do it. */
+/** Everything around signing in: with Microsoft as soon as Hollow may do that, through the Minecraft Launcher until then. */
 export function signIn(why) {
-	if (!S.settings.clientId) return noKey();
+	return S.canSign ? withMicrosoft(why) : throughLauncher();
+}
+
+/** The settings use this too, to try an ID that Mojang has not approved yet. */
+export function withMicrosoft(why) {
 	return dialog('Sign in with Microsoft', close => {
-		const scope = [], text = h('p', `${why ? `${why} ` : ''}Your browser opens a page from Microsoft. Hollow never sees your password.`), code = h('div'), body = h('div.body', { style: { width: '460px' } }, text, code), foot = h('footer');
+		const scope = [], text = h('p', `${why ? `${why} ` : ''}Your browser opens a page from Microsoft. Hollow never sees your password.`), code = h('div'), other = h('p.small.muted'), body = h('div.body', { style: { width: '460px' } }, text, code, other), foot = h('footer');
 		let busy = false;
 		on('sign', q => {
 			// a word that comes late must not cover the answer
@@ -16,40 +20,70 @@ export function signIn(why) {
 		}, scope);
 		const go = async kind => {
 			busy = true;
+			other.hidden = true;
 			if (kind === 'code') text.textContent = 'You can do this on your phone, too. Hollow never sees your password.';
 			foot.replaceChildren(btn('Cancel', null, () => { call('cancelSign'); close(); }));
 			try {
 				const a = await raw('signIn', kind);
-				if (S.way !== 'direct') await call('settings', { way: 'auto' });
 				toast(`Hi ${a.name}!`);
 				close(a);
 			} catch (e) {
 				busy = false;
 				code.replaceChildren();
 				text.textContent = e.message === 'Cancelled' ? 'You stopped before it was done. Nothing has changed.' : e.message;
-				start('Try again');
+				if (e.code === 'NOTYET' && S.launcher) foot.replaceChildren(btn('Go on with the Minecraft Launcher', 'arrow-right', () => close(true), { primary: true, class: 'small' }));
+				else start('Try again');
 			}
 		};
-		const start = label => foot.replaceChildren(btn('With a code instead', 'key-round', () => go('code')), btn(label, 'external-link', () => go('browser'), { primary: true, class: 'small' }));
+		const start = label => {
+			other.hidden = !S.launcher;
+			foot.replaceChildren(btn('With a code instead', 'key-round', () => go('code')), btn(label, 'external-link', () => go('browser'), { primary: true, class: 'small' }));
+		};
+		other.append('Rather not here? ', h('a', { onclick: async () => { await call('settings', { way: 'official' }); close(true); } }, 'Let the Minecraft Launcher sign you in'), ' instead, about once a day.');
 		start('Open the browser');
-		setTimeout(() => close.result, 0);
 		app.signDone = () => scope.forEach(f => f());
 		return [body, foot];
 	}).finally(() => app.signDone?.());
 }
 
-/** Without a client ID of its own Hollow may not ask Microsoft. That is a rule of Mojang's, so this explains it. */
-function noKey() {
-	return dialog('Two ways to play', close => [
-		h('div.body', { style: { width: '560px', display: 'grid', gap: '10px' } },
-			way('monitor', 'Through the Minecraft Launcher', S.launcher ? `Works right away. Hollow prepares everything, the Minecraft Launcher starts it${S.guest ? ` as ${S.guest.name}` : ''}.` : 'Works right away once the Minecraft Launcher is installed and you have signed in there.', S.launcher ? btn('Use this', 'check', async () => { await call('settings', { way: 'official' }); close(true); }, { primary: true, class: 'small' }) : btn('Get it', 'external-link', () => call('getLauncher'), { class: 'small' })),
-			way('key-round', 'Straight from Hollow', 'One click, no second window. Mojang has to approve every launcher once before it may sign people in, so this needs a client ID.', btn('Set it up', 'settings', () => { close(); app.go('settings', 'account'); }, { class: 'small' }))),
-		h('div', { style: { height: '4px' } }),
+export const WHY = 'Mojang has to approve every launcher before it may sign people in, and Hollow is not approved yet.';
+
+/** The bar of the Minecraft Launcher, drawn so that everybody finds the button. */
+export const picture = (p = profile()) => h('div.there', { 'aria-hidden': 'true' }, h('div.inst', tile(p || { icon: 'gem' }), h('div', h('b.cut', `Hollow: ${p?.name || S.cafe.name}`), h('div.cut', `hollow-${p?.id || 'potato-s-cafe'}`)), icon('chevron-down')), h('div.green', 'PLAY', icon('mouse-pointer-2')));
+
+/** Until then the Minecraft Launcher does it. Resolves with true once it can. */
+function throughLauncher() {
+	if (S.launcher) return dialog('The Minecraft Launcher signs you in', close => [
+		h('div.body', { style: { width: '540px' } }, h('p', `${WHY} So about once a day, Play opens the Minecraft Launcher, and you press Play there, too:`), picture(), h('p', 'After that, Hollow starts Minecraft by itself.')),
+		h('footer', btn('All right', 'check', () => close(true), { primary: true, class: 'small' })),
+	]);
+	return dialog('You need the Minecraft Launcher', close => [
+		h('div.body', { style: { width: '480px' } }, h('p', `${WHY} Until then, the Minecraft Launcher does it.`), h('p', 'Install it, sign in there once and close it again. Then come back here.')),
+		h('footer', btn('Get it', 'external-link', () => call('getLauncher')), btn('It is there now', 'check', async () => { await call('lookAround'); S.launcher ? close(true) : toast('Hollow cannot find it yet', true); }, { primary: true, class: 'small' })),
 	]);
 }
-const way = (ic, title, text, act) => h('div.opt', icon(ic), h('div', { style: { flex: 1 } }, h('b', title), h('div.muted', text)), act);
 
-export { APPROVE, AZURE };
+/** Play was pressed and nobody is signed in: the one click in the Minecraft Launcher. Goes away by itself once it is done. */
+export function overThere(p, open) {
+	const scope = [];
+	return dialog('One click over there', close => {
+		on('game', g => { if (g.profile === p.id && g.state !== 'handed') close(true); }, scope);
+		return [
+			h('div.body', { style: { width: '540px' } },
+				h('p', open ? `The Minecraft Launcher was open already. Choose “Hollow: ${p.name}” at the bottom there and press Play:` : `The Minecraft Launcher is opening. If it says “Hollow: ${p.name}” at the bottom, press Play there. If not, choose it first.`),
+				picture(p),
+				h('p', S.settings.stay ? 'That signs you in. From then on, Play here starts Minecraft straight away, until the sign-in runs out after about a day.' : 'That signs you in for this one start. Hollow does not keep it, because you have switched that off in the settings.'),
+				h('p.small.muted', 'It may warn you that this installation is modified. That is Hollow, so you can go on.')),
+			h('footer', btn('Cancel', null, () => { call('stop', p.id); close(); }), btn('Open it again', 'external-link', () => call('openLauncher'))),
+		];
+	}).finally(() => scope.forEach(f => f()));
+}
+
+/** Somebody else wants to play, or a server does not take the sign-in any more. */
+export const switchPlayer = name => dialog('Play as somebody else', close => [
+	h('div.body', { style: { width: '460px' } }, h('p', `Choose the other account in the Minecraft Launcher. When you press Play here the next time, it opens, and one click there signs that account in.`), h('p.muted', `Hollow forgets the sign-in of ${name}.`)),
+	h('footer', btn('Cancel', null, () => close()), btn('Do that', 'check', async () => { await call('forget', S.account); close(true); }, { primary: true, class: 'small' })),
+]);
 
 /** The Minecraft Launcher is open and does not know this profile yet. */
 export const closeFirst = message => dialog('One moment', close => [

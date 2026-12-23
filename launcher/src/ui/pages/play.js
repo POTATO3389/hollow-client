@@ -2,41 +2,44 @@ import { S, ago, app, btn, call, count, emit, fill, h, head, icon, iconBtn, menu
 import { chime } from '../sound.js';
 import { showLog } from './console.js';
 import { newProfile } from './profiles.js';
-import { closeFirst, signIn } from './sign.js';
+import { WHY, closeFirst, overThere, signIn } from './sign.js';
 import { loadVersions, pickVersion } from './versions.js';
 
 export const about = p => [p.game, p.loader === 'fabric' ? (p.hollow && S.own.includes(p.game) ? 'Hollow' : 'Fabric') : 'without mods'].join(' · ');
 const BUSY = ['preparing', 'starting', 'ready'];
 export const running = id => BUSY.includes(S.games[id]?.state);
+/** Nobody can play yet: somebody has to sign in first. */
+const unknown = () => S.way === 'sign' || S.way === 'none';
 
 /** Starts a profile and deals with everything that can come up on the way. */
 export async function start(id, join = null) {
 	const p = profile(id);
 	if (!p) return newProfile();
-	if (S.way === 'none') return signIn();
 	if (running(p.id)) return toast(`${p.name} is running already`, true);
+	if (unknown() && !(await signIn())) return;
 	chime([0, 4, 7, 12], .055, .075);
 	if (S.current !== p.id) call('select', p.id);
 	for (;;) {
 		try {
-			return await raw('play', p.id, join);
+			const r = await raw('play', p.id, join);
+			if (r.way === 'official') overThere(p, r.open);
+			return r;
 		} catch (e) {
-			if (e.code === 'SIGNIN') return signIn(S.accounts.length ? e.message : '');
-			if (e.code !== 'OPEN') return toast(e.message, true);
-			if (!(await closeFirst(e.message))) return;
+			if (e.code !== 'SIGNIN' && e.code !== 'OPEN') return toast(e.message, true);
+			if (!(await (e.code === 'OPEN' ? closeFirst(e.message) : signIn(e.message)))) return;
 		}
 	}
 }
 
 function greeting() {
-	const t = new Date().getHours(), who = (S.way === 'direct' ? S.accounts.find(a => a.uuid === S.account) : S.guest)?.name;
+	const t = new Date().getHours(), who = (S.accounts.find(a => a.uuid === S.account) || S.guest)?.name;
 	const say = t < 5 ? 'Still up' : t < 11 ? 'Good morning' : t < 18 ? 'Welcome back' : t < 22 ? 'Good evening' : 'Good night';
 	return who ? `${say}, ${who}${t < 5 ? '?' : ''}` : `${say}${t < 5 ? '?' : ''}`;
 }
 
 export default function play(scope) {
 	const choose = h('button.choose', { onclick: () => pick(choose) }), go = h('button.primary.play', { onclick: () => press() }), under = h('div.under'), right = h('div.right'), hello = h('div.hello', greeting());
-	const press = () => { const g = S.games[S.current]; if (g?.state === 'handed') return call('openLauncher'); start(S.current); };
+	const press = () => { if (S.games[S.current]?.state !== 'handed') return start(S.current); call('openLauncher'); overThere(profile()); };
 
 	const drawChoice = () => {
 		const p = profile();
@@ -75,7 +78,7 @@ export default function play(scope) {
 			app.growth.set(0);
 			drawHint(p);
 		} else {
-			face('play', S.way === 'none' ? 'Sign in' : 'Play');
+			face('play', unknown() ? 'Sign in' : 'Play');
 			app.growth.set(0);
 			drawHint(p);
 		}
@@ -85,8 +88,8 @@ export default function play(scope) {
 	const drawHint = p => {
 		if (!p) return fill(under);
 		const w = S.warm?.profile === p.id ? S.warm.state : 'off', last = p.ready ? `${(p.ready / 1000).toFixed(1)} s` : '';
-		const say = w === 'warm' ? ['good', 'The game is waiting for you'] : w === 'starting' ? ['warmup', 'Getting the game ready'] : ['', p.starts ? (last ? `Last start: ${last}` : `Last played ${ago(p.played)}`) : 'The first start downloads the game'];
-		fill(under, h('span.dot', { class: say[0] }), h('span', say[1]), h('div.grow'), S.games[p.id]?.lines !== 0 && S.games[p.id] ? iconBtn('terminal', 'What the game said', () => showLog(p.id)) : null, iconBtn('package', 'Mods', () => app.go('profiles', { id: p.id, tab: 'mod' })), iconBtn('folder-open', 'Open the folder', () => call('folder', p.id)));
+		const say = S.way === 'official' ? ['', 'One click in the Minecraft Launcher', `${WHY} So about once a day, the Minecraft Launcher signs you in.`] : w === 'warm' ? ['good', 'The game is waiting for you'] : w === 'starting' ? ['warmup', 'Getting the game ready'] : ['', p.starts ? (last ? `Last start: ${last}` : `Last played ${ago(p.played)}`) : 'The first start downloads the game'];
+		fill(under, h('span.dot', { class: say[0] }), h('span', { tip: say[2] }, say[1]), h('div.grow'), S.games[p.id]?.lines !== 0 && S.games[p.id] ? iconBtn('terminal', 'What the game said', () => showLog(p.id)) : null, iconBtn('package', 'Mods', () => app.go('profiles', { id: p.id, tab: 'mod' })), iconBtn('folder-open', 'Open the folder', () => call('folder', p.id)));
 	};
 
 	const cafe = h('button.card.hot.mini.cafe', { onclick: () => app.go('cafe') });
@@ -121,14 +124,16 @@ export default function play(scope) {
 	};
 	const card = (img, ic, name, sub, join) => fill(again, h('button.card.hot.mini', { tip: 'Continue here', onclick: () => start(S.current, join) }, pic(img, ic), h('div', h('b.cut', name), h('div.small.muted.cut', sub)), h('span.go', icon('play'))));
 
-	/** A new version is out, and nobody here has it yet. */
+	/** A new version is out, of Hollow or of the game, and nobody here has it yet. */
 	const drawNews = () => {
+		if (S.update && localStorage.later !== S.update) return fill(news, h('div.card.mini', h('div.tile', icon('gem')), h('div', h('b.cut', `Hollow ${S.update} is out`), h('div.small.muted.cut', 'Install it over this one')), btn('Get it', null, () => call('getUpdate'), { class: 'small' }), iconBtn('x', 'Not now', () => { localStorage.later = S.update; drawNews(); })));
 		const v = S.versions?.list[0];
 		if (!v || Date.now() - Date.parse(v.at) > 12 * 86400_000 || S.profiles.some(p => p.game === v.id) || localStorage.seen === v.id) return fill(news);
 		fill(news, h('div.card.mini', h('div.tile', { style: { '--h': 292 } }, icon('sparkles')), h('div', h('b.cut', `${v.id} is out`), h('div.small.muted.cut', `${v.type === 'snapshot' ? 'Snapshot' : 'New version'} · ${ago(Date.parse(v.at))}`)), btn('Try it', null, () => playVersion(v), { class: 'small' }), iconBtn('x', 'Not now', () => { localStorage.seen = v.id; drawNews(); })));
 	};
 
-	const all = () => { hello.textContent = greeting(); drawChoice(); drawPlay(); };
+	let told = S.update;
+	const all = () => { hello.textContent = greeting(); drawChoice(); drawPlay(); if (told !== S.update) { told = S.update; drawNews(); } };
 	on('state', all, scope);
 	on('game', g => { if (g.profile === S.current) drawPlay(); if (g.state === 'over') setTimeout(drawAgain, 1500); }, scope);
 	on('warm', () => { const st = S.games[S.current]?.state; if (!BUSY.includes(st)) drawHint(profile()); }, scope);

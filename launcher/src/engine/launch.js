@@ -207,7 +207,7 @@ export function joining(plan, join) {
 
 const joinNote = p => notes(p, 'join');
 
-/** Leaves the wish where the starter finds it, for a start by the official launcher. */
+/** Leaves the wish where the starter finds it, in case that Hollow is closed when the official launcher starts the game. */
 export function leave(p, plan, join) {
 	const args = joining(plan, join);
 	if (args.length) write(joinNote(p), args.map(escape).join('\n') + '\n\n');
@@ -312,12 +312,9 @@ export function start(p, plan, who, { join, ...on } = {}) {
 const NOBODY = { name: 'Player', uuid: '00000000-0000-0000-0000-000000000000', token: '' };
 const escape = a => `.${a.replaceAll('\\', '\\\\').replaceAll('\n', '\\n')}`;
 
-/**
- * A game that has done everything it can do before Play is pressed. desk: a file through which the official launcher
- * finds it; without one it waits for go().
- */
+/** A game that has done everything it can do before Play is pressed. It waits for go(). */
 export class Warm {
-	constructor(p, plan, { desk, onState = () => {} } = {}) {
+	constructor(p, plan, { onState = () => {} } = {}) {
 		this.profile = p.id;
 		this.key = `${plan.key} ${modsKey(p)}`;
 		this.plan = plan;
@@ -327,9 +324,8 @@ export class Warm {
 		learn(p);
 		const c = command(plan, NOBODY), list = notes(p, 'classes.txt');
 		fastGraphics(c.file);
-		const own = ['-Dhollow.warm=1', ...(desk ? [`-Dhollow.desk=${desk}`] : []), ...(fs.existsSync(list) ? [`-Dhollow.classes=${list}`] : []), ...record(p, plan)];
-		const jvm = desk ? c.jvm.filter(a => !a.startsWith('-Dhollow.desk=')) : c.jvm;
-		this.child = spawn(c.file, [...own, ...jvm, c.main, ...c.game], { cwd: plan.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: environment(), windowsHide: true });
+		const own = ['-Dhollow.warm=1', ...(fs.existsSync(list) ? [`-Dhollow.classes=${list}`] : []), ...record(p, plan)];
+		this.child = spawn(c.file, [...own, ...c.jvm, c.main, ...c.game], { cwd: plan.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env: environment(), windowsHide: true });
 		this.child.on('error', () => { this.state = 'dead'; onState(this); });
 		this.child.stdin.on('error', () => {});
 		try { os.setPriority(this.child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* then at the normal pace */ }

@@ -192,6 +192,20 @@ dialog .body { padding: 0 24px 22px; overflow: auto; }
 dialog footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px 20px; border-top: 1px solid #3a286380; }
 dialog p + p { margin-top: 10px; }
 
+/* the bar of the Minecraft Launcher */
+.there { position: relative; display: flex; align-items: center; justify-content: center; height: 92px; margin: 16px 0; border-radius: 12px 0; corner-shape: bevel; background: linear-gradient(#34373d, #232529); border: 1px solid #50555e; color: #b9bcc2; font: 500 12px/1.35 system-ui, sans-serif; text-align: left; }
+.there .inst { position: absolute; left: 14px; display: flex; align-items: center; gap: 10px; width: 170px; }
+.there .inst > div:not(.tile) { flex: 1; min-width: 0; }
+.there .inst b { display: block; font: 600 13px/1.35 system-ui, sans-serif; color: #fff; }
+.there .inst .i { font-size: 13px; }
+.there .inst .tile .i { font-size: 19px; }
+.there .green { position: relative; left: 48px; display: grid; place-items: center; width: 184px; height: 50px; font: 800 20px/1 system-ui, sans-serif; letter-spacing: .05em; color: #fff; text-shadow: 0 2px 0 #0d4a20; background: linear-gradient(#37a950, #1f7d37); border: 2px solid #0c2f16; box-shadow: inset 0 2px 0 #7fe39a, inset 0 -3px 0 #175f2a; }
+.there .green::after { content: ""; position: absolute; inset: -2px; border: 2px solid #7dffa1; animation: here 1.7s infinite var(--ease); }
+.there .green .i { position: absolute; right: 22px; bottom: -11px; font-size: 27px; color: #fff; text-shadow: 0 2px 5px #000; animation: press 1.7s infinite var(--ease); }
+@keyframes here { from { opacity: .9; } to { inset: -14px; opacity: 0; } }
+@keyframes press { 0%, 100% { scale: .86; } 30% { scale: 1; } }
+.welcome .there { width: 540px; margin: -8px auto 20px; }
+
 /* versions */
 .versions { width: 780px; height: 560px; }
 .versions .tools { display: flex; gap: 10px; padding: 0 24px 14px; }

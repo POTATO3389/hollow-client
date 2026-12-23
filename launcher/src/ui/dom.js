@@ -191,6 +191,11 @@ export function ago(t) {
 	const n = Math.round(s / 86400);
 	return n < 32 ? (n === 1 ? 'yesterday' : `${n} days ago`) : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
+/** The time of day, with the day unless it is today. */
+export function when(t) {
+	const d = new Date(t), at = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), days = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400_000);
+	return days <= 0 ? at : days === 1 ? `tomorrow, ${at}` : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${at}`;
+}
 export const span = s => s < 60 ? 'less than a minute' : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(s < 36000 ? 1 : 0)} h`;
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

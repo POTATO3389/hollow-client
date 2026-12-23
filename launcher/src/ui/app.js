@@ -1,4 +1,4 @@
-import { S, app, bar, call, emit, fill, h, head, icon, iconBtn, menu, on, pathOf, profile, put, raw, toast } from './dom.js';
+import { S, app, bar, call, emit, fill, h, head, icon, iconBtn, menu, on, pathOf, profile, put, raw, toast, when } from './dom.js';
 import { Growth } from './crystals.js';
 import { Scene } from './scene.js';
 import cafe from './pages/cafe.js';
@@ -7,7 +7,7 @@ import play from './pages/play.js';
 import profiles from './pages/profiles.js';
 import settings from './pages/settings.js';
 import { crashed } from './pages/console.js';
-import { signIn } from './pages/sign.js';
+import { signIn, switchPlayer } from './pages/sign.js';
 import { loadVersions } from './pages/versions.js';
 import welcome from './pages/welcome.js';
 
@@ -49,16 +49,20 @@ put(job, words, line);
 on('job', q => { job.hidden = !q; if (q) { words.textContent = q.text; line.show(q); } });
 
 function drawWho() {
-	const a = S.accounts.find(x => x.uuid === S.account), g = S.way === 'official' ? S.guest : null, p = S.way === 'direct' ? a : g;
+	const p = S.way === 'direct' ? S.accounts.find(x => x.uuid === S.account) : S.way === 'official' ? S.guest : null;
 	fill(who, p ? head(p.uuid) : icon('user-round'), h('span.cut', p?.name || (S.way === 'official' ? 'Minecraft Launcher' : 'Sign in')));
 }
 on('state', drawWho);
 
 function accountMenu() {
-	const items = S.accounts.map(a => [head(a.uuid), a.name, () => { call('account', a.uuid); if (S.way === 'official') call('settings', { way: 'auto' }); }, { on: S.way === 'direct' && a.uuid === S.account, end: S.way === 'direct' && a.uuid === S.account ? icon('check') : null }]);
-	if (S.launcher) items.push([S.guest ? head(S.guest.uuid) : 'monitor', S.guest?.name || 'Minecraft Launcher', () => call('settings', { way: 'official' }), { sub: 'through the Minecraft Launcher', on: S.way === 'official', end: S.way === 'official' ? icon('check') : null }]);
+	const now = S.accounts.find(a => a.uuid === S.account), chosen = { on: true, end: icon('check') };
+	const items = S.accounts.map(a => [head(a.uuid), a.name, () => call('account', a.uuid), { sub: a.lent ? `signed in until ${when(a.until)}` : 'signed in with Microsoft', ...(a === now ? chosen : {}) }]);
+	if (S.way === 'official') items.push([S.guest ? head(S.guest.uuid) : 'monitor', S.guest?.name || 'Minecraft Launcher', () => signIn(), { sub: 'signs in with the next Play', ...chosen }]);
 	if (items.length) items.push(null);
-	items.push(['log-in', S.accounts.length ? 'Add an account' : 'Sign in with Microsoft', () => signIn()], ['user-round', 'Accounts', () => app.go('settings', 'account')]);
+	if (S.canSign) items.push(['log-in', S.accounts.some(a => !a.lent) ? 'Add an account' : 'Sign in with Microsoft', () => signIn()]);
+	else if (now) items.push(['refresh-cw', 'Play as somebody else', () => switchPlayer(now.name)]);
+	else if (S.way === 'none') items.push(['log-in', 'Sign in', () => signIn()]);
+	items.push(['user-round', 'Accounts', () => app.go('settings', 'account')]);
 	menu(who, items, { right: true, width: 250 });
 }
 
@@ -123,7 +127,15 @@ addEventListener('drop', async e => {
 addEventListener('click', e => { const a = e.target.closest?.('a[data-href]'); if (a) { e.preventDefault(); call('browse', a.dataset.href); } });
 addEventListener('contextmenu', e => { if (!e.target.closest('input, textarea, .md, .lines')) e.preventDefault(); });
 
-on('game', g => { if (g.state === 'over' && g.problem) crashed(g); });
+on('game', g => {
+	if (g.state !== 'over') return;
+	if (g.problem) return crashed(g);
+	// after the first start that went through the Minecraft Launcher
+	const a = S.accounts.find(x => x.uuid === S.account);
+	if (!a?.lent || localStorage.signed) return;
+	localStorage.signed = '1';
+	toast(`You are signed in until ${when(a.until)}. Until then, Play starts Minecraft straight away.`);
+});
 
 drawWho();
 if (S.welcome || !S.profiles.length) {

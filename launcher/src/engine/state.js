@@ -7,13 +7,14 @@ import { at, readJson, writeJson } from './paths.js';
 export const CAFE = 'play.potat-smp.net';
 
 const DEFAULTS = {
-	v: 2,
+	v: 3,
 	welcome: true,
 	settings: {
 		memory: 0,             // GB, 0 lets Hollow choose
 		args: '',
 		after: 'hide',         // what the launcher does while the game runs: hide, keep or close
-		way: 'auto',           // auto, direct or official: who starts the game
+		way: 'auto',           // who signs the player in: auto (Hollow, once it may) or official (the Minecraft Launcher)
+		stay: true,            // keeps the sign-in of the Minecraft Launcher until it runs out
 		share: true,           // worlds, packs and screenshots of the normal Minecraft folder
 		gpu: true,             // Windows laptops: ask for the fast graphics card
 		warm: true,            // gets the game ready while the launcher is open
@@ -27,6 +28,8 @@ const DEFAULTS = {
 	current: null,
 	accounts: [],
 	account: null,
+	refused: null,             // a client ID that Mojang has not approved, and when it said so
+	news: null,                // what the project says about itself: the newest version, and its client ID
 };
 
 const file = () => at('launcher.json');
@@ -38,6 +41,8 @@ export function load() {
 	const saved = readJson(file(), {});
 	// before 1.0.1 the address was missing, or a guess from the player's own server list
 	if (saved.v === 1) delete saved.cafe?.address;
+	// before 1.1.0 the Minecraft Launcher had to start every game, and this was the usual choice
+	if (saved.v < 3 && saved.settings) saved.settings.way = 'auto';
 	state = { ...structuredClone(DEFAULTS), ...saved, v: DEFAULTS.v, settings: { ...DEFAULTS.settings, ...saved.settings }, cafe: { ...DEFAULTS.cafe, ...saved.cafe } };
 	return state;
 }

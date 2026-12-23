@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as fabric from './fabric.js';
 import { boot, link, own, tune } from './launch.js';
-import { MAC, WIN, at, profileDir, readJson, store, writeJson } from './paths.js';
+import { MAC, WIN, at, profileDir, readJson, store, write, writeJson } from './paths.js';
 import * as state from './state.js';
 import * as versions from './versions.js';
 
@@ -35,42 +35,46 @@ export async function isOpen() {
 	return /minecraft-launc/.test(await run('ps', ['-axo', 'comm']));
 }
 
-export const desk = p => path.join(profileDir(p.id), '.hollow', 'desk');
-const version = p => `hollow-${p.id}`;
-const sorted = o => Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1));
+const version = p => `hollow-${p.id}`, STARTER = { name: 'dev.hollow:boot:0.1.0' };
+
+/** Does the official launcher know this profile? */
+export const knows = p => exists(store('versions', version(p), `${version(p)}.json`));
 
 /**
- * Teaches the official launcher to start a profile: a version description with Fabric and Hollow's starter, and an entry in
- * its list. The entry points to the profile's own folder, so mods, worlds and settings are the same as here.
+ * Teaches the official launcher to start a profile: a version description with Hollow's starter, and an entry in its list.
+ * The starter comes to Hollow with the player's name and key. When Hollow is closed it starts the game by itself, in the
+ * profile's own folder, so mods, worlds and settings are the same as here.
  */
 export async function teach(p, { icon, open = false } = {}) {
 	const s = state.load().settings, base = await versions.describe(p.game), id = version(p), major = base.javaVersion?.majorVersion || 8;
-	let last = p.game, description = null;
+	const starter = boot(), room = path.join(profileDir(p.id), '.hollow'), about = { id, inheritsFrom: p.game, type: 'release', time: base.releaseTime, releaseTime: base.releaseTime };
+	let description = null;
 	if (p.loader === 'fabric') {
-		const d = await fabric.describe(p.game, p.loaderVersion), starter = boot();
 		// the same form as Fabric's own installer writes; our starter already lies in the libraries folder
-		const libraries = [...d.libraries, ...(starter ? [{ name: 'dev.hollow:boot:0.1.0' }] : [])];
+		const d = await fabric.describe(p.game, p.loaderVersion);
 		description = {
-			id, inheritsFrom: p.game, type: 'release', time: base.releaseTime, releaseTime: base.releaseTime,
-			mainClass: starter ? 'dev.hollow.boot.Boot' : d.mainClass,
-			arguments: { game: [], jvm: [...(d.arguments?.jvm || []), ...own(), ...(starter ? [`-Dhollow.join=${path.join(profileDir(p.id), '.hollow', 'join')}`] : []), ...(starter && s.warm ? [`-Dhollow.desk=${desk(p)}`] : [])] },
-			libraries,
+			...about, mainClass: starter ? 'dev.hollow.boot.Boot' : d.mainClass,
+			arguments: { game: [], jvm: [...(d.arguments?.jvm || []), ...own(), ...(starter ? [`-Dhollow.join=${path.join(room, 'join')}`, `-Dhollow.desk=${path.join(room, 'desk')}`] : [])] },
+			libraries: [...d.libraries, ...(starter ? [STARTER] : [])],
 		};
-		last = id;
+	} else if (starter) {
+		// the form every addition to a plain version has, old ones included
+		description = { ...about, mainClass: 'dev.hollow.boot.Door', ...(base.minecraftArguments ? { minecraftArguments: base.minecraftArguments } : { arguments: { game: [], jvm: [] } }), libraries: [STARTER] };
+		write(path.join(room, 'main'), `${base.mainClass}\n`);
 	}
 	const entry = {
-		created: new Date(p.created).toISOString(), lastUsed: new Date().toISOString(), name: `Hollow: ${p.name}`, type: 'custom', lastVersionId: last, gameDir: profileDir(p.id),
+		created: new Date(p.created).toISOString(), lastUsed: new Date().toISOString(), name: `Hollow: ${p.name}`, type: 'custom', lastVersionId: description ? id : p.game, gameDir: profileDir(p.id),
 		javaArgs: tune(major, { memory: p.memory || s.memory, args: `${s.args} ${p.args}` }).map(a => (/\s/.test(a) ? `"${a}"` : a)).join(' '),
 		...(icon ? { icon } : { icon: 'Crafting_Table' }),
 		...(s.width && s.height ? { resolution: { width: s.width, height: s.height } } : {}),
 	};
-	const same = f => { const { lastUsed: a, ...x } = readJson(f)?.profiles?.[`hollow-${p.id}`] || {}, { lastUsed: b, ...y } = entry; return state.fingerprint(sorted(x)) === state.fingerprint(sorted(y)); };
 	const fresh = !description || state.fingerprint(readJson(store('versions', id, `${id}.json`))) === state.fingerprint(description);
 	const files = ['launcher_profiles.json', 'launcher_profiles_microsoft_store.json'].map(f => store(f)), there = files.filter(exists);
 	link(p);
 	if (open) {
-		// it knows this profile already: nothing to write. Otherwise it has to be closed first.
-		if (fresh && there.length && there.some(same)) return id;
+		// what it needs for a start is there already: nothing to write. Otherwise it has to be closed first.
+		const same = f => { const e = readJson(f)?.profiles?.[id]; return e?.lastVersionId === entry.lastVersionId && path.resolve(e.gameDir || '') === path.resolve(entry.gameDir); };
+		if (fresh && there.some(same)) return id;
 		throw Object.assign(new Error('Close the Minecraft Launcher once, so that Hollow can add this profile to it.'), { code: 'OPEN' });
 	}
 	if (description) writeJson(store('versions', id, `${id}.json`), description);
@@ -79,7 +83,7 @@ export async function teach(p, { icon, open = false } = {}) {
 		// never touch a list that cannot be read: it is the player's
 		if (!j && exists(f)) throw new Error('The profile list of the Minecraft Launcher cannot be read');
 		const list = j || { profiles: {}, settings: {}, version: 3 };
-		list.profiles = { ...list.profiles, [`hollow-${p.id}`]: { ...list.profiles?.[`hollow-${p.id}`], ...entry } };
+		list.profiles = { ...list.profiles, [id]: { ...list.profiles?.[id], ...entry } };
 		if (exists(f) && !exists(at('backup', path.basename(f)))) { fs.mkdirSync(at('backup'), { recursive: true }); fs.copyFileSync(f, at('backup', path.basename(f))); }
 		writeJson(f, list);
 	}
@@ -106,6 +110,15 @@ export function open() {
 	else if (l.kind === 'app') go('open', ['-a', l.path]);
 	else go(l.path, []);
 	return true;
+}
+
+/** Name and key of the player, out of the arguments that the official launcher gives to every game. */
+export function guestIn(args) {
+	const v = k => (args.includes(k) ? args[args.indexOf(k) + 1] || '' : '');
+	// up to 1.6 both parts are in one word, and before that without a name in front
+	const old = /^token:(.+):([0-9a-f]{32})$/i.exec(v('--session') || args[1] || '');
+	const name = v('--username') || (old && args[0]), token = v('--accessToken') || old?.[1], uuid = (v('--uuid') || old?.[2] || '').replaceAll('-', '').toLowerCase();
+	return name && token && /^[0-9a-f]{32}$/.test(uuid) ? { name: name.slice(0, 40), uuid, xuid: v('--xuid'), token, demo: args.includes('--demo') } : null;
 }
 
 /** Who is signed in there. Only the name and the id, for the picture in the corner. */

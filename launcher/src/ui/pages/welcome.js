@@ -1,7 +1,7 @@
 import { S, app, btn, call, emit, fill, h, icon, plural, raw, tile, toast } from '../dom.js';
 import { chime } from '../sound.js';
 import { survey } from './import.js';
-import { signIn } from './sign.js';
+import { WHY, picture, signIn } from './sign.js';
 import { loadVersions } from './versions.js';
 
 /** The first steps: how to play, what to play, and the mods that are here already. */
@@ -24,17 +24,13 @@ export default function welcome() {
 
 	const hello = () => show(h('img.word', { src: 'art/wordmark.svg', alt: 'Hollow' }), h('p.big', 'Every version of Minecraft, all of Modrinth, and a home made of amethyst. Setting it up takes a minute.'), btn('Let’s go', 'arrow-right', ways, { primary: true }));
 
+	/** Who signs them in. Hollow itself as soon as it may, the Minecraft Launcher until then. */
 	const ways = () => {
+		const row = (...b) => h('div.row', { style: { justifyContent: 'center' } }, b), next = btn('Next', 'arrow-right', pickGames, { primary: true });
 		if (S.way === 'direct') return pickGames();
-		let chosen = S.launcher ? 'official' : 'direct';
-		const list = h('div.panel'), draw = () => fill(list,
-			choice('monitor', 'Through the Minecraft Launcher', S.launcher ? `Recommended. ${S.guest ? `You are signed in there as ${S.guest.name}.` : 'It is installed already.'} Hollow prepares everything and hands over.` : 'It is not installed on this computer yet.', chosen === 'official', () => { chosen = 'official'; draw(); }),
-			choice('key-round', 'Straight from Hollow', S.settings.clientId ? 'Sign in with your Microsoft account.' : 'Needs a client ID that Mojang has approved. You can add it later in the settings.', chosen === 'direct', () => { chosen = 'direct'; draw(); }));
-		draw();
-		show(h('h2', 'How do you want to play?'), h('p.big', 'You need Minecraft: Java Edition for both.'), list, h('div.row', { style: { justifyContent: 'center' } }, btn('Next', 'arrow-right', async () => {
-			if (chosen === 'official') { if (!S.launcher) { await call('getLauncher'); toast('Install it, sign in there once, and come back'); } await call('settings', { way: S.launcher ? 'official' : 'auto' }); } else if (S.settings.clientId) { await signIn(); } else await call('settings', { way: 'auto' });
-			pickGames();
-		}, { primary: true })));
+		if (S.way === 'sign') return show(h('h2', 'Who is playing?'), h('p.big', 'You need Minecraft: Java Edition. Your browser does the signing in, so Hollow never sees your password.'), row(btn('Later', null, pickGames), btn('Sign in with Microsoft', 'log-in', async () => { if (await signIn()) pickGames(); }, { primary: true })));
+		if (S.way === 'official') return show(h('h2', S.guest ? `Hi ${S.guest.name}!` : 'Who is playing?'), h('p.big', `${WHY} So about once a day, Play opens the Minecraft Launcher, and you press Play there, too:`), picture(), h('p.big', 'Every other time, Hollow starts Minecraft by itself.'), row(next));
+		show(h('h2', 'You need the Minecraft Launcher'), h('p.big', `${WHY} Until then, the Minecraft Launcher does it. Install it, sign in there once and close it again.`), row(btn('Later', null, pickGames), btn('Get it', 'external-link', () => call('getLauncher')), btn('It is there now', 'check', async () => { await call('lookAround'); S.way === 'none' ? toast('Hollow cannot find it yet', true) : ways(); }, { primary: true })));
 	};
 
 	const pickGames = async () => {

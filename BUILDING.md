@@ -5,7 +5,7 @@ For everybody who wants to change Hollow. If you only want to play, take a finis
 | Folder | What it is |
 | --- | --- |
 | `client/` | The part inside of the game, a Fabric mod for Minecraft 1.21.11, 26.3 and 26.4.1. One source for all three; `//#if MC >= 260300` marks the differences. |
-| `launcher/` | The launcher, made with Electron. `src/engine` does the work, `src/main` is the window, `src/ui` is what you see, `boot/` is the small starter that keeps a game ready. |
+| `launcher/` | The launcher, made with Electron. `src/engine` does the work, `src/main` is the window, `src/ui` is what you see, `boot/` is the small starter: it keeps a game ready, and brings the sign-in from the Minecraft Launcher. |
 | `cafe/` | CafeLink, the plugin for Potato's Cafe (Paper 26.3). It has its own [guide](cafe/README.md) and its own version number, in `cafe/build.gradle`. |
 
 ## Build it
@@ -30,7 +30,8 @@ they agree: `cd launcher && node --test test/unit.mjs`.
 1. Raise the version number in the three files above and build everything.
 2. Put the installer, both Mac files and the plugin into `downloads/`, in place of the old ones. GitHub takes files up to 100 MB
    there.
-3. Change the version in the download links in `README.md`.
+3. Change the version in the download links in `README.md`, and in `hollow.json`. Every Hollow reads that file and then shows
+   that a new version is out, so change it only together with the files.
 
 The old files stay in the history of the repository, so it grows by about 270 MB each time. After two or three versions, use
 [releases](https://github.com/POTATO3389/hollow-client/releases/new) instead: they take files up to 2 GB and leave the
@@ -51,8 +52,42 @@ Copy `client/mc26_4` to a folder for the new version, change the versions in its
 and fix what no longer compiles. The launcher picks the new file up by itself. Until then the launcher starts the new version with
 Fabric and the speed mods, just without Hollow inside of the game.
 
-## Signing in directly
+## Signing in without the Minecraft Launcher
 
-Mojang has to allow every launcher that signs in by itself. Make an app in Microsoft Entra, ask for access at
-<https://aka.ms/mce-reviewappid>, and enter its client ID in the launcher's settings. Until then Hollow starts the game through
-the official Minecraft Launcher.
+Mojang has to approve every launcher that signs people in. Until then the official Minecraft Launcher does it for Hollow, with
+one click about once a day. Everything for signing in with Microsoft is built in already and waits for an approved ID. Getting
+one is free, and only the owner of the project can do it:
+
+1. **Make an ID.** Go to [App registrations](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade)
+   in the Azure portal. A free Azure account asks for a phone number and a card, only to check who you are. Choose
+   **New registration** and enter:
+   - Name: `Hollow Client`
+   - Supported account types: **Personal Microsoft accounts only**
+   - Redirect URI: **Public client/native (mobile & desktop)**, `http://localhost`
+2. **Allow it for programs.** On the page of the new app, open **Authentication**, set **Allow public client flows** to **Yes**
+   and save.
+3. **Try it once.** Copy the **Application (client) ID** from the **Overview** page into Hollow, under
+   **Settings → Accounts → Client ID**, and press **Try it**. Sign in. Hollow then says that Mojang has not approved it yet. That
+   is right: the ID has to be used once before somebody looks at it.
+4. **Ask for approval** at <https://aka.ms/mce-reviewappid>. Choose the request for a new app ID, and enter both IDs from the
+   **Overview** page (client and tenant). For the rest you can use this:
+   - Application name: `Hollow Client`
+   - Website: `https://github.com/POTATO3389/hollow-client`
+   - What it is for:
+
+     > Hollow Client is a free, open-source launcher for Minecraft: Java Edition on Windows and macOS, made for the players of a
+     > small community server. Players choose a version, keep profiles and add mods from Modrinth, and Hollow starts the game.
+     >
+     > We ask for access to the Minecraft services API for one reason: players should be able to sign in with the Microsoft
+     > account that owns their game. Hollow opens Microsoft's own page in the browser (authorization code with PKCE, or a device
+     > code), checks that the account owns Minecraft: Java Edition, and starts the game. The tokens stay on the player's computer,
+     > encrypted by the operating system, and are only sent to Microsoft, Xbox and Minecraft services. There is no offline mode
+     > and there are no cheats. The source code is public.
+
+5. **Wait for the answer** by email. It can take from a day to some weeks, and after a yes it can take another day until the ID
+   works. Mojang can also say no; then everything stays as it is now.
+6. **Switch it on for everybody.** Put the client ID between the empty quotes in [hollow.json](hollow.json), after `clientId`.
+   Every Hollow reads that file when it opens. From then on, people sign in with Microsoft right in Hollow and stay signed in.
+   Nobody needs a new version for this.
+
+The client ID is not a secret. If Mojang ever refuses it, Hollow goes back to the Minecraft Launcher by itself.

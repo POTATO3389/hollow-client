@@ -18,8 +18,8 @@ fs.copyFileSync(at('src', 'ui', 'index.html'), at('dist', 'index.html'));
 fs.copyFileSync(at('assets', 'licences.txt'), at('dist', 'licences.txt'));
 
 const common = { bundle: true, minify: release, legalComments: 'none', logLevel: 'warning', absWorkingDir: root };
-// a finished launcher has no way to be pointed at a stand-in for Microsoft
-const define = release ? { 'process.env.HOLLOW_TEST_AUTH': '""' } : {};
+// a finished launcher has no way to be pointed at a stand-in for Microsoft, or for the project
+const define = release ? { 'process.env.HOLLOW_TEST_AUTH': '""', 'process.env.HOLLOW_TEST_NEWS': '""' } : {};
 await Promise.all([
 	esbuild.build({ ...common, entryPoints: ['src/main/index.js'], outfile: 'dist/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: ['electron'], define }),
 	esbuild.build({ ...common, entryPoints: ['src/main/preload.js'], outfile: 'dist/preload.cjs', platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),

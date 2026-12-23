@@ -21,6 +21,8 @@ public final class Warm {
 		SharedConstants.tryDetectVersion();
 		//#if MC >= 260300
 		com.mojang.blaze3d.platform.NativeLibrariesBootstrap.loadLibraries();
+		// the game asks for Vulkan again when it goes on, and takes "already there" for "not there"
+		org.lwjgl.vulkan.VK.destroy();
 		//#endif
 		var rules = DataFixers.optimize(DataFixTypes.TYPES_FOR_LEVEL_LIST);
 		Bootstrap.bootStrap();

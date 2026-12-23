@@ -28,7 +28,14 @@ const XERR = {
 	2148916238: 'This account belongs to a child and has to be added to a family first.',
 };
 
-export const clientId = () => state.load().settings.clientId.trim();
+/** The ID Microsoft knows this launcher by: typed in, or published with the project once Mojang has approved it. */
+const known = () => { const s = state.load(); return s.settings.clientId.trim() || s.news?.clientId || ''; };
+
+/** The same, but nothing while Mojang does not approve it: then the Minecraft Launcher does the signing in. */
+export function clientId() {
+	const { refused } = state.load(), id = known();
+	return refused?.id === id && Date.now() - refused.at < 86400_000 ? '' : id;
+}
 
 async function form(url, fields) {
 	try {
@@ -45,7 +52,7 @@ async function form(url, fields) {
 
 /** Signs in with the browser. open(url) shows the page; resolves with the finished account. */
 export async function browser(open, { signal, tell = () => {} } = {}) {
-	const id = clientId();
+	const id = known();
 	if (!id) throw new SignInError('No client ID yet');
 	const verifier = crypto.randomBytes(48).toString('base64url'), check = crypto.randomBytes(16).toString('base64url');
 	const server = http.createServer();
@@ -70,7 +77,7 @@ export async function browser(open, { signal, tell = () => {} } = {}) {
 			open(url);
 		});
 		tell({ text: 'Signing in' });
-		return await finish(await form(TOKEN(), { client_id: id, grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: verifier, scope: SCOPE }), tell);
+		return await finish(id, await form(TOKEN(), { client_id: id, grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: verifier, scope: SCOPE }), tell);
 	} finally {
 		server.close();
 		server.closeAllConnections?.();
@@ -79,7 +86,7 @@ export async function browser(open, { signal, tell = () => {} } = {}) {
 
 /** Signs in with a short code on another page or device. show({ code, url }) displays it. */
 export async function device(show, { signal, tell = () => {} } = {}) {
-	const id = clientId();
+	const id = known();
 	if (!id) throw new SignInError('No client ID yet');
 	const d = await form(DEVICE(), { client_id: id, scope: SCOPE });
 	show({ code: d.user_code, url: d.verification_uri });
@@ -88,7 +95,7 @@ export async function device(show, { signal, tell = () => {} } = {}) {
 		await new Promise(r => setTimeout(r, wait * 1000));
 		if (signal?.aborted) throw new SignInError('Cancelled');
 		try {
-			return await finish(await form(TOKEN(), { client_id: id, grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: d.device_code }), tell);
+			return await finish(id, await form(TOKEN(), { client_id: id, grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: d.device_code }), tell);
 		} catch (e) {
 			if (e.code === 'slow_down') wait += 5;
 			else if (e.code !== 'authorization_pending') throw e;
@@ -98,7 +105,7 @@ export async function device(show, { signal, tell = () => {} } = {}) {
 }
 
 /** From a Microsoft token to a Minecraft account. */
-async function finish(ms, tell) {
+async function finish(client, ms, tell) {
 	tell({ text: 'Asking Xbox' });
 	const xbl = await get(XBL(), { json: { Properties: { AuthMethod: 'RPS', SiteName: 'user.auth.xboxlive.com', RpsTicket: `d=${ms.access_token}` }, RelyingParty: 'http://auth.xboxlive.com', TokenType: 'JWT' } });
 	let xsts;
@@ -115,9 +122,12 @@ async function finish(ms, tell) {
 	try {
 		mc = await get(`${MC()}/authentication/login_with_xbox`, { json: { identityToken: `XBL3.0 x=${xsts.DisplayClaims.xui[0].uhs};${xsts.Token}` } });
 	} catch (e) {
-		if (e.status === 403) throw new SignInError('Mojang has not approved this client ID yet. Until then, play through the Minecraft Launcher.');
-		throw e;
+		if (e.status !== 403) throw e;
+		state.load().refused = { id: client, at: Date.now() };
+		state.save();
+		throw Object.assign(new SignInError('Mojang has not approved Hollow yet. Until then, the Minecraft Launcher signs you in.'), { code: 'NOTYET' });
 	}
+	if (state.load().refused) { state.load().refused = null; state.save(); }
 	const bearer = { authorization: `Bearer ${mc.access_token}` };
 	let profile;
 	try {
@@ -127,7 +137,7 @@ async function finish(ms, tell) {
 		throw e;
 	}
 	const skin = profile.skins?.find(s => s.state === 'ACTIVE');
-	return { uuid: profile.id, name: profile.name, skin: skin?.url?.replace(/^http:/, 'https:') || null, xuid: xsts.DisplayClaims.xui[0].xid || '', refresh: ms.refresh_token, token: mc.access_token, until: Date.now() + (mc.expires_in - 600) * 1000 };
+	return { uuid: profile.id, name: profile.name, skin: skin?.url?.replace(/^http:/, 'https:') || null, xuid: xsts.DisplayClaims.xui[0].xid || '', client, refresh: ms.refresh_token, token: mc.access_token, until: Date.now() + (mc.expires_in - 600) * 1000 };
 }
 
 // The keys stay in memory; on disk they are sealed by the operating system, or not kept at all.
@@ -137,24 +147,70 @@ export function keep(a) {
 	const s = state.load(), { refresh, token, until, ...open } = a;
 	keys.set(a.uuid, { refresh, token, until });
 	open.sealed = safe.ready() ? safe.seal(JSON.stringify({ refresh, token, until })) : null;
-	open.client = clientId();
 	s.accounts = [...s.accounts.filter(x => x.uuid !== a.uuid), open];
 	s.account = a.uuid;
 	state.save();
 	return open;
 }
 
-export function forget(uuid) {
-	const s = state.load();
-	keys.delete(uuid);
-	s.accounts = s.accounts.filter(a => a.uuid !== uuid);
-	if (s.account === uuid) s.account = s.accounts[0]?.uuid || null;
+/** A key that runs out while somebody plays would keep them from joining the next server. */
+const SPARE = 3600_000;
+const ends = token => { try { const { exp } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url')); if (exp > 0) return exp * 1000; } catch { /* it does not say */ } return Date.now() + 8 * SPARE; };
+
+/**
+ * Keeps what the Minecraft Launcher has given to a game: the player's name and a key that is good for about a day. Until it
+ * runs out, Hollow starts the game without anybody else. It is locked away like the other keys, and never leaves this computer.
+ */
+export function lend({ name, uuid, xuid, token }) {
+	const s = state.load(), until = ends(token) - SPARE;
+	// an account that is signed in here has better keys
+	if (!s.settings.stay || until < Date.now() || s.accounts.some(a => a.uuid === uuid && !a.lent)) return null;
+	keys.set(uuid, { token, until });
+	const open = { uuid, name, xuid, lent: true, until, sealed: safe.ready() ? safe.seal(JSON.stringify({ token, until })) : null };
+	s.accounts = [...s.accounts.filter(a => a.uuid !== uuid), open];
+	s.account = uuid;
+	state.save();
+	return open;
+}
+
+/** Drops borrowed keys that have run out, or all of them. */
+export function giveBack(all = false) {
+	const s = state.load(), stay = s.accounts.filter(a => !a.lent || (!all && a.until > Date.now() && (a.sealed || keys.has(a.uuid))));
+	if (stay.length === s.accounts.length) return;
+	for (const a of s.accounts) if (!stay.includes(a)) keys.delete(a.uuid);
+	s.accounts = stay;
 	state.save();
 }
 
-export const account = () => { const s = state.load(); return s.accounts.find(a => a.uuid === s.account) || null; };
+function drop(uuid) {
+	const s = state.load();
+	keys.delete(uuid);
+	s.accounts = s.accounts.filter(a => a.uuid !== uuid);
+	state.save();
+}
 
-const again = () => Object.assign(new SignInError('Your sign-in has run out.'), { code: 'SIGNIN' });
+/** A server did not accept the key of this account: the next start gets a new one. */
+export function spoil(uuid) {
+	const a = state.load().accounts.find(x => x.uuid === uuid), k = keys.get(uuid);
+	if (a?.lent) drop(uuid);
+	else if (k) k.until = 0;
+}
+
+/** Signs out. */
+export function forget(uuid) {
+	const s = state.load();
+	if (s.account === uuid) s.account = s.accounts.find(a => a.uuid !== uuid)?.uuid || null;
+	drop(uuid);
+}
+
+/** Who plays, as long as Hollow can start the game for them. */
+export function account() {
+	const s = state.load(), a = s.accounts.find(x => x.uuid === s.account);
+	return a && (!a.lent || a.until > Date.now()) ? a : null;
+}
+
+/** The account stays in the list, unless its key cannot be renewed from here: then somebody else has to sign the player in. */
+const again = gone => { if (gone) drop(gone.uuid); return Object.assign(new SignInError('Your sign-in has run out.'), { code: 'SIGNIN' }); };
 
 /** The account with a key that is good for the next hours. Without a connection the old key stays: worlds of your own do not need a new one. */
 export async function player() {
@@ -164,13 +220,14 @@ export async function player() {
 	if (!k && a.sealed && safe.ready()) {
 		try { k = JSON.parse(safe.open(a.sealed)); keys.set(a.uuid, k); } catch { /* sealed on another computer */ }
 	}
-	if (!k) throw again();
-	if (Date.now() < k.until) return { name: a.name, uuid: a.uuid, xuid: a.xuid, token: k.token };
+	if (Date.now() < k?.until) return { name: a.name, uuid: a.uuid, xuid: a.xuid, token: k.token };
+	if (!k || a.lent) throw again(a.lent && a);
 	let fresh;
 	try {
-		fresh = await finish(await form(TOKEN(), { client_id: a.client || clientId(), grant_type: 'refresh_token', refresh_token: k.refresh, scope: SCOPE }), () => {});
+		fresh = await finish(a.client, await form(TOKEN(), { client_id: a.client, grant_type: 'refresh_token', refresh_token: k.refresh, scope: SCOPE }), () => {});
 	} catch (e) {
 		if (e.code === 'invalid_grant' || e.code === 'interaction_required') throw again();
+		if (e.code === 'NOTYET') throw again(a);
 		if (e instanceof SignInError || (e instanceof HttpError && e.status < 500)) throw e;
 		return { name: a.name, uuid: a.uuid, xuid: a.xuid, token: k.token };
 	}

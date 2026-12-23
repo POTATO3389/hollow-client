@@ -1,8 +1,9 @@
-import { S, app, ask, btn, call, dialog, field, fill, h, head, icon, iconBtn, on, put, seg, toast, toggle } from '../dom.js';
+import { S, app, ask, btn, call, dialog, field, fill, h, head, icon, iconBtn, on, seg, toggle, when } from '../dom.js';
 import { chime } from '../sound.js';
 import { memory } from './profiles.js';
-import { APPROVE, AZURE, signIn } from './sign.js';
+import { GUIDE, WHY, signIn, switchPlayer, withMicrosoft } from './sign.js';
 
+const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const PARTS = [['launcher', 'gem', 'Launcher'], ['game', 'gamepad-2', 'Game'], ['speed', 'zap', 'Speed'], ['account', 'user-round', 'Accounts'], ['about', 'info', 'About']];
 const opt = (title, text, ...ctl) => h('div.opt', h('div', h('b', title), text && h('div.muted', text)), ctl);
 const set = patch => call('settings', patch);
@@ -30,20 +31,21 @@ const DRAW = {
 		opt('Speed mods', 'Sodium, Lithium, FerriteCore and nine more come with every Fabric profile, straight from Modrinth.', btn('Look at them', 'package', () => app.go('profiles', S.current ? { id: S.current, tab: 'mod' } : null), { class: 'small' })),
 	],
 	account: () => {
-		const way = S.settings.way === 'official' ? 'official' : 'auto', key = field('key-round', '00000000-0000-0000-0000-000000000000', S.settings.clientId, v => { v = v.trim(); if (v && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v)) return; set({ clientId: v }); }, { small: true, wait: 400 });
+		const line = (who, name, sub, ...acts) => h('div.item', who, h('div.mid', h('b', name), h('div.small.muted', sub)), acts), now = S.accounts.find(a => a.uuid === S.account);
+		const out = a => iconBtn('log-out', 'Sign out', async () => { if (await ask(`Sign ${a.name} out?`, a.lent ? 'The next start goes through the Minecraft Launcher again.' : 'You can sign in again at any time.', 'Sign out')) await call('forget', a.uuid); });
 		return [
-			opt('Who starts the game', S.way === 'official' ? 'Hollow prepares everything, the Minecraft Launcher starts it. One extra click, works right away.' : S.way === 'direct' ? 'Hollow starts the game itself with your account.' : 'Sign in, or install the Minecraft Launcher.', seg([['auto', 'Hollow'], ['official', 'Minecraft Launcher']], S.way === 'official' ? 'official' : way, v => {
-				if (v === 'auto' && !S.accounts.length) { signIn().then(() => app.redraw()); return; }
-				set({ way: v }).then(() => app.redraw());
-			})),
-			S.accounts.map(a => h('div.item', head(a.uuid), h('div.mid', h('b', a.name), h('div.small.muted', a.uuid === S.account ? 'In use' : 'Click “Use” to play as this account')), a.uuid !== S.account && btn('Use', null, () => call('account', a.uuid).then(() => app.redraw()), { class: 'small' }), iconBtn('log-out', 'Sign out', async () => { if (await ask(`Sign ${a.name} out?`, 'You can sign in again at any time.', 'Sign out')) { await call('forget', a.uuid); app.redraw(); } }))),
-			opt(S.accounts.length ? 'Another account' : 'Your Microsoft account', 'Your browser does the signing in. Hollow never sees the password, and the key it gets is locked away by your system.', btn('Sign in', 'log-in', () => signIn().then(a => a && app.redraw()), { class: 'small' })),
-			h('div.opt.tall', h('div', h('b', 'Client ID'), h('div.muted', 'Every launcher needs its own ID from Microsoft, and Mojang has to approve it once. Until then, playing goes through the Minecraft Launcher.')), key,
-				h('div.muted.small', '1. ', h('a', { 'data-href': AZURE }, 'Register an app'), ' (free, personal accounts only, with the redirect address ', h('b', { style: { display: 'inline', font: 'inherit', color: 'var(--bright)', userSelect: 'text' } }, 'http://localhost'), ' under “Mobile and desktop”).  2. ', h('a', { 'data-href': APPROVE }, 'Ask Mojang to approve it'), '.  3. Paste the ID here.')),
+			S.accounts.map(a => line(head(a.uuid), a.name, a.lent ? `Signed in by the Minecraft Launcher, until ${when(a.until)}` : 'Signed in with Microsoft', a !== now && btn('Use', null, () => call('account', a.uuid), { class: 'small' }), out(a))),
+			S.way === 'official' && line(S.guest ? head(S.guest.uuid) : icon('monitor'), S.guest?.name || 'Minecraft Launcher', 'Signs in with the next Play, with one click in the Minecraft Launcher'),
+			S.canSign ? opt(S.accounts.some(a => !a.lent) ? 'Another account' : 'Your Microsoft account', 'Your browser does the signing in. Hollow never sees the password, and the key it gets is locked away by your system.', btn('Sign in', 'log-in', () => signIn(), { class: 'small' }))
+				: opt('How you sign in', `${WHY} Until then, the Minecraft Launcher does it, about once a day. Every other start is up to Hollow alone.`, !S.launcher ? btn('Get it', 'external-link', () => call('getLauncher'), { class: 'small' }) : now && btn('Somebody else', 'users', () => switchPlayer(now.name), { class: 'small' })),
+			S.canSign && S.launcher && opt('Who signs you in', 'If you would rather not sign in here, the Minecraft Launcher can do it, about once a day.', seg([['auto', 'Hollow'], ['official', 'Minecraft Launcher']], S.settings.way, v => set({ way: v }))),
+			S.launcher && sw('stay', 'Keep the sign-in of the Minecraft Launcher', 'Until it runs out, Hollow can start the game by itself. It is locked away by your system and never leaves this computer. If you switch this off, every start needs the click over there.'),
+			h('div.opt.tall', h('div', h('b', 'Client ID'), h('div.muted', 'Only for the makers of Hollow: once Mojang has approved an ID, everybody can sign in right here. ', h('a', { 'data-href': GUIDE }, 'How to get one'), '. To try it before everybody has it, enter it here.')),
+				h('div.row', field('key-round', '00000000-0000-0000-0000-000000000000', S.settings.clientId, v => { v = v.trim(); if (!v || ID.test(v)) set({ clientId: v }); }, { small: true, wait: 400 }), btn('Try it', 'log-in', () => ID.test(S.settings.clientId) && withMicrosoft()))),
 		];
 	},
 	about: () => [
-		h('div.opt', h('img', { src: 'art/icon.png', width: 58, height: 58, alt: '' }), h('div', { style: { flex: 1 } }, h('b', { style: { fontSize: '19px' } }, 'Hollow Client'), h('div.muted', `Version ${S.version}${S.own.length ? ` · in the game for ${S.own.join(', ')}` : ''}`))),
+		h('div.opt', h('img', { src: 'art/icon.png', width: 58, height: 58, alt: '' }), h('div', { style: { flex: 1 } }, h('b', { style: { fontSize: '19px' } }, 'Hollow Client'), h('div.muted', `Version ${S.version}${S.own.length ? ` · in the game for ${S.own.join(', ')}` : ''}`)), S.update && btn(`Get ${S.update}`, 'download', () => call('getUpdate'), { class: 'small' })),
 		opt('Folder of Hollow', S.root, btn('Open', 'folder-open', () => call('folder'), { class: 'small' })),
 		opt('Folder of Minecraft', S.minecraft),
 		opt('Set up again', 'Shows the first steps once more. Nothing gets deleted.', btn('Start', 'rotate-ccw', async () => { const { default: w } = await import('./welcome.js'); document.body.append(w()); }, { class: 'small' })),
@@ -62,8 +64,8 @@ export default function settings(scope, what) {
 	const side = h('aside'), box = h('div.set');
 	const draw = () => { fill(side, PARTS.map(([id, ic, label]) => h('button', { class: id === part ? 'on' : '', onclick: () => { part = id; app.patch(id); draw(); } }, icon(ic), label))); fill(box, DRAW[part]()); };
 	draw();
-	let ways = S.way + S.accounts.length;
-	on('state', () => { if (part === 'account' && ways !== S.way + S.accounts.length) { ways = S.way + S.accounts.length; draw(); } }, scope);
-	void put; void toast;
+	const people = () => JSON.stringify([S.way, S.account, S.accounts, S.canSign, S.launcher]);
+	let before = people();
+	on('state', () => { if (part === 'account' && before !== people()) draw(); before = people(); }, scope);
 	return h('div.sheet', h('header', h('h1', 'Settings')), h('div.settings', side, box));
 }

@@ -8,6 +8,7 @@ import * as fabric from '../engine/fabric.js';
 import * as launch from '../engine/launch.js';
 import * as modrinth from '../engine/modrinth.js';
 import * as mods from '../engine/mods.js';
+import * as news from '../engine/news.js';
 import * as official from '../engine/official.js';
 import { MAC, WIN, at, minecraft, profileDir, root, store } from '../engine/paths.js';
 import { skin } from '../engine/skins.js';
@@ -34,7 +35,16 @@ const send = (type, data) => { if (win && !win.isDestroyed()) win.webContents.se
 /** What the window may know: everything but the keys of the accounts. */
 function view() {
 	const s = state.load();
-	return { n: changes, settings: s.settings, cafe: { ...s.cafe, usual: state.CAFE }, welcome: s.welcome, profiles: s.profiles.map(p => ({ ...p })), current: state.current()?.id || null, accounts: s.accounts.map(({ uuid, name }) => ({ uuid, name })), account: s.account, way: way(), launcher: Boolean(official.find()), guest: official.player(), own: mods.ownGames() };
+	return { n: changes, settings: s.settings, cafe: { ...s.cafe, usual: state.CAFE }, welcome: s.welcome, profiles: s.profiles.map(p => ({ ...p })), current: state.current()?.id || null, accounts: s.accounts.map(({ uuid, name, lent, until }) => ({ uuid, name, lent: Boolean(lent), until: until || 0 })), account: auth.account()?.uuid || null, way: way(), canSign: Boolean(auth.clientId()), launcher: Boolean(official.find()), guest: official.player(), update: news.update(), own: mods.ownGames() };
+}
+
+/** Time has passed, or the player comes back from somewhere else: a sign-in may have run out, or the Minecraft Launcher is there now. */
+let seen = '';
+function lookAround() {
+	auth.giveBack();
+	const now = JSON.stringify([way(), official.player()]);
+	if (seen !== now && seen) { changes++; send('state', view()); }
+	seen = now;
 }
 
 const need = id => { const p = state.profile(id); if (!p) throw new Error('This profile is gone'); return p; };
@@ -158,11 +168,13 @@ const api = {
 		}
 	},
 	cancelSign() { signing?.abort(); },
-	account(uuid) { const s = state.load(); if (s.accounts.some(a => a.uuid === uuid)) { s.account = uuid; state.save(); } },
+	account(uuid) { const s = state.load(); if (s.accounts.some(a => a.uuid === uuid)) { s.account = uuid; state.save(); games.soon(); } },
 	forget: uuid => auth.forget(uuid),
 	skin: uuid => skin(uuid),
 	getLauncher: () => shell.openExternal('https://www.minecraft.net/download'),
 	openLauncher: () => official.open(),
+	lookAround,
+	getUpdate: () => shell.openExternal(news.PAGE),
 
 	// ---- Potato's Cafe
 	async ping(a) {
@@ -188,6 +200,9 @@ const api = {
 	settings(patch) {
 		const s = state.load().settings;
 		for (const [k, v] of Object.entries(patch)) if (k in s && typeof v === typeof s[k]) s[k] = v;
+		if (patch.stay === false) auth.giveBack(true);
+		// a new ID gets its own chance
+		if ('clientId' in patch) state.load().refused = null;
 		state.save();
 		games.soon();
 	},
@@ -215,6 +230,7 @@ function open() {
 	});
 	win.once('ready-to-show', () => { win.show(); if (DEV) process.stdout.write(`window after ${Math.round(performance.now())} ms\n`); });
 	win.on('closed', () => { win = null; });
+	win.on('focus', () => lookAround());
 	win.webContents.on('will-navigate', e => e.preventDefault());
 	win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 	win.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'));
@@ -269,10 +285,15 @@ app.whenReady().then(() => {
 		return new Response(img.toJPEG(84), { headers: { 'content-type': 'image/jpeg' } });
 	});
 	state.onChange(() => { changes++; send('state', view()); });
+	auth.giveBack();
 	open();
 	// what can wait until the window is there
 	setTimeout(() => {
 		versions.manifest().catch(() => {});
+		games.open();
 		games.soon(400);
+		const ask = () => news.look().catch(() => {});
+		ask();
+		setInterval(ask, 6 * 3600_000);
 	}, 900);
 });
