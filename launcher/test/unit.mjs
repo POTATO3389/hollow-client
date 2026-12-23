@@ -82,13 +82,19 @@ test('one version number everywhere', async () => {
 test('everybody knows where the cafe is', async () => {
 	const state = await import('../src/engine/state.js'), java = fs.readFileSync(new URL('../../client/src/main/java/dev/hollow/cafe/Cafe.java', import.meta.url), 'utf8');
 	assert.equal(/ADDRESS = "(.+)"/.exec(java)[1], state.CAFE);
-	assert.equal(state.load().cafe.address, state.CAFE);
+	assert.equal(state.cafe().address, state.CAFE);
 	assert.ok(cafe.address(state.CAFE));
+	assert.equal(JSON.parse(fs.readFileSync(new URL('../../hollow.json', import.meta.url), 'utf8')).cafe, state.CAFE);
+	assert.ok(fs.readFileSync(new URL('../../README.md', import.meta.url), 'utf8').includes(`\`${state.CAFE}\``));
 	// a launcher from before, with nothing or with a wrong guess, and one where the player has chosen
 	const file = path.join(process.env.HOLLOW_HOME, 'launcher.json'), now = fs.existsSync(file) ? fs.readFileSync(file) : null;
-	const as = async saved => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(saved)); return (await import(`../src/engine/state.js?${Math.random()}`)).load(); };
-	for (const old of [{}, { v: 1 }, { v: 1, cafe: { address: '' } }, { v: 1, cafe: { address: '203.0.113.7', game: '26.3' } }]) assert.deepEqual([(await as(old)).cafe.address, (await as(old)).v], [state.CAFE, 3]);
-	assert.equal((await as({ v: 2, cafe: { address: 'new.example.net' } })).cafe.address, 'new.example.net');
+	const as = async saved => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(saved)); const m = await import(`../src/engine/state.js?${Math.random()}`); return { ...m.load(), at: m.cafe().address }; };
+	for (const old of [{}, { v: 1 }, { v: 1, cafe: { address: '' } }, { v: 1, cafe: { address: '203.0.113.7', game: '26.3' } }, { v: 2, cafe: { address: 'play.potat-smp.net' } }, { v: 3, cafe: { address: 'play.potat-smp.net', game: '26.3' }, news: { version: '1.1.0', clientId: '' } }]) assert.deepEqual([(await as(old)).at, (await as(old)).v], [state.CAFE, 4]);
+	for (const v of [2, 3, 4]) assert.equal((await as({ v, cafe: { address: 'new.example.net' } })).at, 'new.example.net');
+	// from now on the project can say where it is, and whoever types in an old address again keeps it
+	assert.equal((await as({ v: 4, news: { cafe: 'moved.example.net' } })).at, 'moved.example.net');
+	assert.equal((await as({ v: 4, cafe: { address: 'mine.example.net' }, news: { cafe: 'moved.example.net' } })).at, 'mine.example.net');
+	assert.equal((await as({ v: 4, cafe: { address: 'play.potat-smp.net' } })).at, 'play.potat-smp.net');
 	// up to 1.0.2 the Minecraft Launcher started every game; since then that is a choice
 	assert.equal((await as({ v: 2, settings: { way: 'official', sounds: false } })).settings.way, 'auto');
 	assert.equal((await as({ v: 3, settings: { way: 'official' } })).settings.way, 'official');
@@ -114,7 +120,11 @@ test('the cafe is in the server list of every profile, until somebody takes it o
 	launch.carry(p);
 	assert.deepEqual(ips(f), ['new.example.net', 'mine.example.net']);
 	assert.ok(launch.own().includes('-Dhollow.cafe=new.example.net'));
-	c.address = state.CAFE;
+	// once more, while it is still in the list
+	c.address = 'newer.example.net';
+	launch.carry(p);
+	assert.deepEqual(ips(f), ['newer.example.net', 'mine.example.net']);
+	c.address = '';
 	assert.ok(!launch.own().some(a => a.startsWith('-Dhollow.cafe')));
 	// a list that is broken does not keep the game from starting
 	fs.rmSync(f);
@@ -179,6 +189,15 @@ test('the server list keeps what is in it', () => {
 	assert.equal(nbt.addServer(f, 'Cafe', 'cafe.example.net:25565'), true);
 	assert.equal(nbt.addServer(f, 'Cafe again', 'CAFE.example.net'), false);
 	assert.deepEqual(nbt.servers(f), [{ name: 'Cafe', ip: 'cafe.example.net:25565' }, { name: 'First', ip: 'one.example.net' }]);
+	// a server that has moved keeps its place, unless the entry is the player's own
+	assert.equal(nbt.addServer(f, 'First', 'two.example.net', 'one.example.net'), true);
+	assert.equal(nbt.addServer(f, 'Other', 'three.example.net', 'two.example.net'), true);
+	assert.deepEqual(nbt.servers(f).map(s => `${s.name} ${s.ip}`), ['Other three.example.net', 'Cafe cafe.example.net:25565', 'First two.example.net']);
+	// the player has added the new address already: one is enough
+	assert.equal(nbt.addServer(f, 'Other', 'TWO.example.net', 'three.example.net'), true);
+	assert.equal(nbt.addServer(f, 'Other', 'two.example.net', 'three.example.net'), false);
+	assert.equal(nbt.addServer(f, 'First', 'two.example.net', 'Two.example.net'), false);
+	assert.deepEqual(nbt.servers(f).map(s => s.name), ['Cafe', 'First']);
 	const all = nbt.parse(fs.readFileSync(f));
 	assert.deepEqual(nbt.parse(nbt.build(all)), all);
 });
@@ -375,6 +394,12 @@ test('what the project tells every launcher', async t => {
 		says = text;
 		await news.look();
 		assert.deepEqual([news.update(), auth.clientId()], [version, client], text);
+	}
+	// where the cafe is, for everybody who has not typed in another address
+	for (const [text, at] of [['{"cafe":"moved.example.net:25570"}', 'moved.example.net:25570'], ['{"cafe":"<b>"}', state.CAFE], ['{"cafe":{}}', state.CAFE], ['{"cafe":"moved.example.net"}', 'moved.example.net'], ['{}', state.CAFE]]) {
+		says = text;
+		await news.look();
+		assert.deepEqual([state.usual(), state.cafe().address, launch.own().includes(`-Dhollow.cafe=${at}`)], [at, at, at !== state.CAFE], text);
 	}
 	says = 'not found';
 	await assert.rejects(news.look());

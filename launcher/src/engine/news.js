@@ -1,3 +1,4 @@
+import { address } from './cafe.js';
 import { get, VERSION } from './net.js';
 import * as state from './state.js';
 
@@ -15,13 +16,13 @@ export function newer(a, b) {
 }
 
 /**
- * Reads hollow.json, the one file with which the project reaches every launcher that is out there: the newest version, and the
- * ID for signing in once Mojang has approved it.
+ * Reads hollow.json, the one file with which the project reaches every launcher that is out there: the newest version, the ID
+ * for signing in once Mojang has approved it, and where Potato's Cafe is, should it ever move.
  */
 export async function look() {
 	const j = await get(PLACE(), { tries: 2 }), s = state.load();
-	const news = { version: NUMBER.test(j?.version) ? j.version : VERSION, clientId: ID.test(j?.clientId) ? j.clientId.toLowerCase() : '' };
-	if (news.version === s.news?.version && news.clientId === s.news?.clientId) return;
+	const news = { version: NUMBER.test(j?.version) ? j.version : VERSION, clientId: ID.test(j?.clientId) ? j.clientId.toLowerCase() : '', cafe: address(j?.cafe)?.text || '' };
+	if (s.news && Object.keys(news).every(k => news[k] === s.news[k])) return;
 	s.news = news;
 	state.save();
 }

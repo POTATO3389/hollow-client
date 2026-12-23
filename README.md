@@ -9,9 +9,9 @@ A purple Minecraft launcher for Windows and Mac, with its own client inside of t
 
 | Your computer | File |
 | --- | --- |
-| Windows 10 or 11 | [Hollow-Client-1.1.0-Setup.exe](https://github.com/POTATO3389/hollow-client/raw/main/downloads/Hollow-Client-1.1.0-Setup.exe) |
-| Mac with an M1 chip or newer | [Hollow-Client-1.1.0-Mac-Apple-silicon.tar.xz](https://github.com/POTATO3389/hollow-client/raw/main/downloads/Hollow-Client-1.1.0-Mac-Apple-silicon.tar.xz) |
-| Older Mac with an Intel chip | [Hollow-Client-1.1.0-Mac-Intel.tar.xz](https://github.com/POTATO3389/hollow-client/raw/main/downloads/Hollow-Client-1.1.0-Mac-Intel.tar.xz) |
+| Windows 10 or 11 | [Hollow-Client-1.1.1-Setup.exe](https://github.com/POTATO3389/hollow-client/raw/main/downloads/Hollow-Client-1.1.1-Setup.exe) |
+| Mac with an M1 chip or newer | [Hollow-Client-1.1.1-Mac-Apple-silicon.tar.xz](https://github.com/POTATO3389/hollow-client/raw/main/downloads/Hollow-Client-1.1.1-Mac-Apple-silicon.tar.xz) |
+| Older Mac with an Intel chip | [Hollow-Client-1.1.1-Mac-Intel.tar.xz](https://github.com/POTATO3389/hollow-client/raw/main/downloads/Hollow-Client-1.1.1-Mac-Intel.tar.xz) |
 
 You need Minecraft: Java Edition and, for [signing in](#play), the official
 [Minecraft Launcher](https://www.minecraft.net/download). A Mac needs macOS 13 or newer.
@@ -69,7 +69,7 @@ switches them off by itself.
 
 ## Potato's Cafe
 
-The address `play.potat-smp.net` is built in, so the server is one click away in the launcher and on the home screen. On the
+The address `play.potato-sm.net` is built in, so the server is one click away in the launcher and on the home screen. On the
 Cafe, Hollow also shows the chapters, candles and goals of the story.
 
 **CafeLink** is the plugin that makes this work. It is only for the server, players do not need it:

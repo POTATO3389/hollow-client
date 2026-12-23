@@ -99,8 +99,8 @@ export function boot() {
 const stamp = f => { try { const s = fs.statSync(f); return `${s.size}:${Math.round(s.mtimeMs)}`; } catch { return ''; } };
 
 function key(p) {
-	const { settings: s, cafe: c } = state.load();
-	return state.fingerprint(PLAN, minecraft, p.game, p.loader, p.loaderVersion, p.memory || s.memory, p.args, s.args, p.share ?? s.share, c.address);
+	const s = state.load().settings;
+	return state.fingerprint(PLAN, minecraft, p.game, p.loader, p.loaderVersion, p.memory || s.memory, p.args, s.args, p.share ?? s.share, state.cafe().address);
 }
 
 /** The plan of the last start, if nothing it depends on has changed. This is what makes the second start quick. */
@@ -164,7 +164,7 @@ export async function prepare(p, { tell = () => {}, signal, deep = false } = {})
 
 /** What the launcher tells Hollow inside of the game. */
 export function own() {
-	const { address } = state.load().cafe;
+	const { address } = state.cafe();
 	return [`-Dhollow.home=${ensure(shared())}`, ...(address !== state.CAFE ? [`-Dhollow.cafe=${address}`] : [])];
 }
 

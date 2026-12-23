@@ -98,10 +98,10 @@ export function game(version) {
 	return all.length === 1 && !/\d\.x|[-+]\s*\d/i.test(version) ? all[0] : null;
 }
 
-/** Puts the cafe into the server list of a profile. Only once: whoever takes it out again has decided so. */
+/** Puts the cafe into the server list of a profile. Only once: whoever takes it out again has decided so. If it moves, its entry does, too. */
 export function list(p) {
-	const { name, address: ip } = state.load().cafe;
+	const { name, address: ip } = state.cafe();
 	if (p.listed === ip) return;
-	try { addServer(path.join(profileDir(p.id), 'servers.dat'), name, ip); } catch { return; /* a broken list stays as it is */ }
+	try { addServer(path.join(profileDir(p.id), 'servers.dat'), name, ip, p.listed); } catch { return; /* a broken list stays as it is */ }
 	state.change(p.id, { listed: ip });
 }

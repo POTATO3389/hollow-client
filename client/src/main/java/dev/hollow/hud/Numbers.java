@@ -157,7 +157,7 @@ public final class Numbers {
 		@Override protected void lines(boolean sample) {
 			var s = Mc.mc().getCurrentServer();
 			if (s != null) row().val(dev.hollow.play.Streamer.hideServer() ? "Hidden" : s.ip);
-			else if (sample) row().val("potatos.cafe");
+			else if (sample) row().val(dev.hollow.cafe.Cafe.address());
 		}
 	}
 

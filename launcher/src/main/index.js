@@ -35,7 +35,7 @@ const send = (type, data) => { if (win && !win.isDestroyed()) win.webContents.se
 /** What the window may know: everything but the keys of the accounts. */
 function view() {
 	const s = state.load();
-	return { n: changes, settings: s.settings, cafe: { ...s.cafe, usual: state.CAFE }, welcome: s.welcome, profiles: s.profiles.map(p => ({ ...p })), current: state.current()?.id || null, accounts: s.accounts.map(({ uuid, name, lent, until }) => ({ uuid, name, lent: Boolean(lent), until: until || 0 })), account: auth.account()?.uuid || null, way: way(), canSign: Boolean(auth.clientId()), launcher: Boolean(official.find()), guest: official.player(), update: news.update(), own: mods.ownGames() };
+	return { n: changes, settings: s.settings, cafe: { ...state.cafe(), usual: state.usual() }, welcome: s.welcome, profiles: s.profiles.map(p => ({ ...p })), current: state.current()?.id || null, accounts: s.accounts.map(({ uuid, name, lent, until }) => ({ uuid, name, lent: Boolean(lent), until: until || 0 })), account: auth.account()?.uuid || null, way: way(), canSign: Boolean(auth.clientId()), launcher: Boolean(official.find()), guest: official.player(), update: news.update(), own: mods.ownGames() };
 }
 
 /** Time has passed, or the player comes back from somewhere else: a sign-in may have run out, or the Minecraft Launcher is there now. */
@@ -178,7 +178,7 @@ const api = {
 
 	// ---- Potato's Cafe
 	async ping(a) {
-		const i = await cafe.ping(a), c = state.load().cafe, g = a === c.address && cafe.game(i.version);
+		const i = await cafe.ping(a), c = state.load().cafe, g = a === state.cafe().address && cafe.game(i.version);
 		// the server has moved on to another version: so does the way in
 		if (g && g !== c.game && (await versions.manifest().catch(() => null))?.versions.some(v => v.id === g)) { c.game = g; state.save(); }
 		return i;
@@ -188,7 +188,8 @@ const api = {
 		if (o.address !== undefined) {
 			const a = o.address ? cafe.address(o.address) : null;
 			if (o.address && !a) throw new Error('This is not a server address');
-			s.cafe.address = a?.text || state.CAFE;
+			// the usual one is not kept, so that Hollow follows when the cafe moves
+			s.cafe.address = a && a.text !== state.usual() ? a.text : '';
 			// also into the lists of the game, so that it is there without Hollow's help
 			for (const p of s.profiles) cafe.list(p);
 		}

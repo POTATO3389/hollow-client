@@ -33,6 +33,8 @@ they agree: `cd launcher && node --test test/unit.mjs`.
 3. Change the version in the download links in `README.md`, and in `hollow.json`. Every Hollow reads that file and then shows
    that a new version is out, so change it only together with the files.
 
+If Potato's Cafe ever moves, change `cafe` in `hollow.json`. Every Hollow goes to the new address then, without a new download.
+
 The old files stay in the history of the repository, so it grows by about 270 MB each time. After two or three versions, use
 [releases](https://github.com/POTATO3389/hollow-client/releases/new) instead: they take files up to 2 GB and leave the
 history small.

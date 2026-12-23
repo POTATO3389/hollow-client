@@ -19,7 +19,7 @@ public final class Cafe {
 
 	public static final String NAME = "Potato's Cafe";
 	/** Where it is, known from the start. The settings or the launcher can name another place, should it ever move. */
-	public static final String ADDRESS = "play.potat-smp.net";
+	public static final String ADDRESS = "play.potato-sm.net";
 	public enum State { LOOKING, OPEN, CLOSED }
 
 	private static final ServerStatusPinger PINGER = new ServerStatusPinger();

@@ -6,7 +6,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { at, ensure, readJson, write } from './paths.js';
 
-export const VERSION = '1.1.0', AGENT = `HollowClient/${VERSION} (Minecraft launcher)`;
+export const VERSION = '1.1.1', AGENT = `HollowClient/${VERSION} (Minecraft launcher)`;
 
 const proxyEnv = process.env;
 const agents = {

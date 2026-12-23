@@ -66,15 +66,19 @@ export function servers(file) {
 	}
 }
 
-/** Puts a server at the top of the list, unless it is already in it. */
-export function addServer(file, name, ip) {
+/** Puts a server at the top of the list, unless it is already in it. If it was there with another address, that entry changes. */
+export function addServer(file, name, ip, was = null) {
 	let root = { servers: { t: 9, v: { of: 10, v: [] } } };
 	if (fs.existsSync(file)) root = parse(fs.readFileSync(file));
 	root.servers ||= { t: 9, v: { of: 10, v: [] } };
 	const list = root.servers.v, same = a => a.trim().toLowerCase().replace(/:25565$/, '');
-	if (list.v.some(s => same(s.ip?.v || '') === same(ip))) return false;
+	const find = (a, called) => (a ? list.v.find(s => same(s.ip?.v || '') === same(a) && (!called || s.name?.v === called)) : null);
+	const here = find(ip), old = find(was, name);
+	if (here && (!old || old === here)) return false;
 	list.of = 10;
-	list.v.unshift({ name: { t: 8, v: name }, ip: { t: 8, v: ip } });
+	if (here) list.v.splice(list.v.indexOf(old), 1);
+	else if (old) old.ip.v = ip;
+	else list.v.unshift({ name: { t: 8, v: name }, ip: { t: 8, v: ip } });
 	write(file, build(root));
 	return true;
 }

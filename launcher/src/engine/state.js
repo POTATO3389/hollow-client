@@ -4,10 +4,10 @@ import path from 'node:path';
 import { at, readJson, writeJson } from './paths.js';
 
 /** Where Potato's Cafe is, known from the start. The part inside of the game knows the same address. */
-export const CAFE = 'play.potat-smp.net';
+export const CAFE = 'play.potato-sm.net';
 
 const DEFAULTS = {
-	v: 3,
+	v: 4,
 	welcome: true,
 	settings: {
 		memory: 0,             // GB, 0 lets Hollow choose
@@ -23,13 +23,13 @@ const DEFAULTS = {
 		motion: true,
 		sounds: true,
 	},
-	cafe: { name: "Potato's Cafe", address: CAFE, game: '26.3' },
+	cafe: { name: "Potato's Cafe", address: '', game: '26.3' }, // an address only when the player has typed one in
 	profiles: [],
 	current: null,
 	accounts: [],
 	account: null,
 	refused: null,             // a client ID that Mojang has not approved, and when it said so
-	news: null,                // what the project says about itself: the newest version, and its client ID
+	news: null,                // what the project says about itself: the newest version, and its client ID, and where the cafe is
 };
 
 const file = () => at('launcher.json');
@@ -39,8 +39,8 @@ const listeners = new Set();
 export function load() {
 	if (state) return state;
 	const saved = readJson(file(), {});
-	// before 1.0.1 the address was missing, or a guess from the player's own server list
-	if (saved.v === 1) delete saved.cafe?.address;
+	// before 1.0.1 the address was missing, or a guess from the player's own server list; before 1.1.1 the usual one was saved, too
+	if (saved.v === 1 || (saved.v < 4 && saved.cafe?.address === 'play.potat-smp.net')) delete saved.cafe?.address;
 	// before 1.1.0 the Minecraft Launcher had to start every game, and this was the usual choice
 	if (saved.v < 3 && saved.settings) saved.settings.way = 'auto';
 	state = { ...structuredClone(DEFAULTS), ...saved, v: DEFAULTS.v, settings: { ...DEFAULTS.settings, ...saved.settings }, cafe: { ...DEFAULTS.cafe, ...saved.cafe } };
@@ -60,6 +60,12 @@ export function flush() {
 }
 
 export const onChange = fn => { listeners.add(fn); return () => listeners.delete(fn); };
+
+/** Where the cafe is for everybody: what the project says right now, or what is built in. */
+export const usual = () => load().news?.cafe || CAFE;
+
+/** The cafe, with the address that counts. The player's own choice comes first. */
+export const cafe = () => { const c = load().cafe; return { ...c, address: c.address || usual() }; };
 
 export const profile = id => load().profiles.find(p => p.id === id) || null;
 
