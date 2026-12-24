@@ -22,7 +22,7 @@ export async function start(id, join = null) {
 	for (;;) {
 		try {
 			const r = await raw('play', p.id, join);
-			if (r.way === 'official') overThere(p, r.open);
+			if (r.way === 'official') overThere(p, r.open, start);
 			return r;
 		} catch (e) {
 			if (e.code !== 'SIGNIN' && e.code !== 'OPEN') return toast(e.message, true);
@@ -39,7 +39,7 @@ function greeting() {
 
 export default function play(scope) {
 	const choose = h('button.choose', { onclick: () => pick(choose) }), go = h('button.primary.play', { onclick: () => press() }), under = h('div.under'), right = h('div.right'), hello = h('div.hello', greeting());
-	const press = () => { if (S.games[S.current]?.state !== 'handed') return start(S.current); call('openLauncher'); overThere(profile()); };
+	const press = () => { if (S.games[S.current]?.state !== 'handed') return start(S.current); call('openLauncher'); overThere(profile(), false, start); };
 
 	const drawChoice = () => {
 		const p = profile();
@@ -78,7 +78,7 @@ export default function play(scope) {
 			app.growth.set(0);
 			drawHint(p);
 		} else {
-			face('play', unknown() ? 'Sign in' : 'Play');
+			face('play', 'Play');
 			app.growth.set(0);
 			drawHint(p);
 		}
@@ -88,7 +88,7 @@ export default function play(scope) {
 	const drawHint = p => {
 		if (!p) return fill(under);
 		const w = S.warm?.profile === p.id ? S.warm.state : 'off', last = p.ready ? `${(p.ready / 1000).toFixed(1)} s` : '';
-		const say = S.way === 'official' ? ['', 'One click in the Minecraft Launcher', `${WHY} So about once a day, the Minecraft Launcher signs you in.`] : w === 'warm' ? ['good', 'The game is waiting for you'] : w === 'starting' ? ['warmup', 'Getting the game ready'] : ['', p.starts ? (last ? `Last start: ${last}` : `Last played ${ago(p.played)}`) : 'The first start downloads the game'];
+		const say = S.way === 'official' ? ['', 'One click in the Minecraft Launcher', S.by ? 'You have chosen that it signs you in, about once a day. Under Settings, Accounts you can change that.' : `${WHY} So about once a day, the Minecraft Launcher signs you in.`] : S.way === 'sign' ? ['', 'You sign in once, then this is one click'] : w === 'warm' ? ['good', 'The game is waiting for you'] : w === 'starting' ? ['warmup', 'Getting the game ready'] : ['', p.starts ? (last ? `Last start: ${last}` : `Last played ${ago(p.played)}`) : 'The first start downloads the game'];
 		fill(under, h('span.dot', { class: say[0] }), h('span', { tip: say[2] }, say[1]), h('div.grow'), S.games[p.id]?.lines !== 0 && S.games[p.id] ? iconBtn('terminal', 'What the game said', () => showLog(p.id)) : null, iconBtn('package', 'Mods', () => app.go('profiles', { id: p.id, tab: 'mod' })), iconBtn('folder-open', 'Open the folder', () => call('folder', p.id)));
 	};
 

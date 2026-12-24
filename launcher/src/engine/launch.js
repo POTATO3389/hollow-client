@@ -11,7 +11,7 @@ import * as state from './state.js';
 import * as versions from './versions.js';
 import { Zip } from './zip.js';
 
-const PLAN = 7;
+const PLAN = 8;
 const BOOT = 'dev/hollow/boot/0.1.0/boot-0.1.0.jar';
 const GB = 1024 ** 3;
 
@@ -82,8 +82,8 @@ export function carry(p) {
 	const servers = path.join(dir, 'servers.dat'), from = newest('servers.dat');
 	if (from && time(from) > time(servers)) {
 		fs.copyFileSync(from, servers);
-		// the list of the normal Minecraft does not know the cafe
-		if (path.dirname(from) === minecraft) state.change(p.id, { listed: null });
+		// what is known about that list comes along; the one of the normal Minecraft does not know the cafe
+		state.change(p.id, { listed: state.load().profiles.find(o => profileDir(o.id) === path.dirname(from))?.listed || null });
 	}
 	cafe.list(p);
 }

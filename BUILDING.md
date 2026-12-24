@@ -5,7 +5,7 @@ For everybody who wants to change Hollow. If you only want to play, take a finis
 | Folder | What it is |
 | --- | --- |
 | `client/` | The part inside of the game, a Fabric mod for Minecraft 1.21.11, 26.3 and 26.4.1. One source for all three; `//#if MC >= 260300` marks the differences. |
-| `launcher/` | The launcher, made with Electron. `src/engine` does the work, `src/main` is the window, `src/ui` is what you see, `boot/` is the small starter: it keeps a game ready, and brings the sign-in from the Minecraft Launcher. |
+| `launcher/` | The launcher, made with Electron. `src/engine` does the work, `src/main` is the window, `src/ui` is what you see, `boot/` is the small starter: it keeps a game ready, and brings the sign-in from the Minecraft Launcher to those who want it that way. |
 | `cafe/` | CafeLink, the plugin for Potato's Cafe (Paper 26.3). It has its own [guide](cafe/README.md) and its own version number, in `cafe/build.gradle`. |
 
 ## Build it
@@ -18,24 +18,28 @@ cd cafe && gradle build
 cd launcher && npm ci && node build/build.mjs --release && node build/pack.mjs win mac
 ```
 
-The downloads are in `launcher/out`. `pack.mjs` needs the Electron 45.8.2 files for each system in `launcher/electron`, or in
+The downloads are in `launcher/out`. Both scripts bring [PortableMC](https://github.com/theorzr/portablemc) along, which does the
+signing in. They download the files of its author once into `launcher/helper` (or the folder that `HELPER` names), and only take
+them if their SHA-256 is the one in `launcher/src/engine/helper.js`. For a newer PortableMC, change the version and the hashes
+there, and run the tests. `pack.mjs` also needs the Electron 45.8.2 files for each system in `launcher/electron`, or in
 the folder that `ELECTRON` names, `makensis` (NSIS 3) for the Windows installer, and `rcodesign` for macOS (`RCODESIGN` names
 the program).
 
 The version number is in `client/gradle.properties`, `launcher/package.json` and `launcher/src/engine/net.js`. A test makes sure
-they agree: `cd launcher && node --test test/unit.mjs`.
+they agree: `cd launcher && npm test`. On Linux, the tests also run the real PortableMC, against a stand-in for Microsoft that lives
+in `launcher/test/microsoft.mjs`.
 
 ## Publish a new version
 
 1. Raise the version number in the three files above and build everything.
-2. Put the installer, both Mac files and the plugin into `downloads/`, in place of the old ones. GitHub takes files up to 100 MB
-   there.
+2. Put the installer, both Mac files and the plugin into `downloads/`, in place of the old ones. GitHub takes files up to 100 MiB
+   (104,857,600 bytes) there, and the installer is close to that.
 3. Change the version in the download links in `README.md`, and in `hollow.json`. Every Hollow reads that file and then shows
    that a new version is out, so change it only together with the files.
 
 If Potato's Cafe ever moves, change `cafe` in `hollow.json`. Every Hollow goes to the new address then, without a new download.
 
-The old files stay in the history of the repository, so it grows by about 270 MB each time. After two or three versions, use
+The old files stay in the history of the repository, so it grows by about 280 MB each time. It is large by now, so for the next version, use
 [releases](https://github.com/POTATO3389/hollow-client/releases/new) instead: they take files up to 2 GB and leave the
 history small.
 
@@ -54,11 +58,14 @@ Copy `client/mc26_4` to a folder for the new version, change the versions in its
 and fix what no longer compiles. The launcher picks the new file up by itself. Until then the launcher starts the new version with
 Fabric and the speed mods, just without Hollow inside of the game.
 
-## Signing in without the Minecraft Launcher
+<a name="signing-in-without-the-minecraft-launcher"></a>
 
-Mojang has to approve every launcher that signs people in. Until then the official Minecraft Launcher does it for Hollow, with
-one click about once a day. Everything for signing in with Microsoft is built in already and waits for an approved ID. Getting
-one is free, and only the owner of the project can do it:
+## An ID of Hollow's own
+
+Mojang has to approve every launcher that signs people in. Until then PortableMC does it for Hollow, and people see its name on
+the page of Microsoft. With an ID of its own, Hollow does not need PortableMC any more: the page says Hollow Client, and there is
+no code. All of that is built in already and waits for an approved ID. Getting one is free, and only the owner of the project can
+do it:
 
 1. **Make an ID.** Go to [App registrations](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade)
    in the Azure portal. A free Azure account asks for a phone number and a card, only to check who you are. Choose
@@ -89,7 +96,7 @@ one is free, and only the owner of the project can do it:
 5. **Wait for the answer** by email. It can take from a day to some weeks, and after a yes it can take another day until the ID
    works. Mojang can also say no; then everything stays as it is now.
 6. **Switch it on for everybody.** Put the client ID between the empty quotes in [hollow.json](hollow.json), after `clientId`.
-   Every Hollow reads that file when it opens. From then on, people sign in with Microsoft right in Hollow and stay signed in.
-   Nobody needs a new version for this.
+   Every Hollow reads that file when it opens. From then on, new sign-ins go through it. Who is signed in already stays signed
+   in, and nobody needs a new version for this.
 
-The client ID is not a secret. If Mojang ever refuses it, Hollow goes back to the Minecraft Launcher by itself.
+The client ID is not a secret. If Mojang ever refuses it, Hollow goes back to PortableMC by itself.

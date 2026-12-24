@@ -30,7 +30,7 @@ app.growth = new Growth(document.getElementById('growth'));
 const TABS = [['play', 'Play'], ['profiles', 'Profiles'], ['discover', 'Discover'], ['cafe', S.cafe.name]];
 const slide = h('div.slide'), tabs = Object.fromEntries(TABS.map(([id, label]) => [id, h('button', { onclick: () => app.go(id) }, label)]));
 const nav = h('nav', Object.values(tabs), slide);
-const job = h('div.job', { hidden: true }), who = h('button.who', { onclick: () => accountMenu() }), gear = iconBtn('settings', 'Settings', () => app.go('settings'));
+const job = h('div.job', { hidden: true }), who = h('button.who', { onclick: () => (S.way === 'sign' && !S.accounts.length ? signIn() : accountMenu()) }), gear = iconBtn('settings', 'Settings', () => app.go('settings'));
 put(document.getElementById('top'), h('img.mark', { src: 'art/mark.svg', alt: 'Hollow', draggable: false }), nav, h('div.grow'), job, who, gear);
 
 function mark(page) {
@@ -59,7 +59,7 @@ function accountMenu() {
 	const items = S.accounts.map(a => [head(a.uuid), a.name, () => call('account', a.uuid), { sub: a.lent ? `signed in until ${when(a.until)}` : 'signed in with Microsoft', ...(a === now ? chosen : {}) }]);
 	if (S.way === 'official') items.push([S.guest ? head(S.guest.uuid) : 'monitor', S.guest?.name || 'Minecraft Launcher', () => signIn(), { sub: 'signs in with the next Play', ...chosen }]);
 	if (items.length) items.push(null);
-	if (S.canSign) items.push(['log-in', S.accounts.some(a => !a.lent) ? 'Add an account' : 'Sign in with Microsoft', () => signIn()]);
+	if (S.by) items.push(['log-in', S.accounts.some(a => !a.lent) ? 'Add an account' : 'Sign in with Microsoft', () => signIn()]);
 	else if (now) items.push(['refresh-cw', 'Play as somebody else', () => switchPlayer(now.name)]);
 	else if (S.way === 'none') items.push(['log-in', 'Sign in', () => signIn()]);
 	items.push(['user-round', 'Accounts', () => app.go('settings', 'account')]);

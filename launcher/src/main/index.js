@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, safeStorage, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, powerMonitor, safeStorage, screen, session, shell } from 'electron';
 import * as auth from '../engine/auth.js';
 import * as cafe from '../engine/cafe.js';
 import * as fabric from '../engine/fabric.js';
+import * as helper from '../engine/helper.js';
 import * as launch from '../engine/launch.js';
 import * as modrinth from '../engine/modrinth.js';
 import * as mods from '../engine/mods.js';
@@ -22,6 +23,7 @@ const res = (...p) => path.join(DEV ? path.join(app.getAppPath(), 'assets') : pr
 if (DEV) {
 	process.env.HOLLOW_BOOT ||= res('hollow-boot.jar');
 	process.env.HOLLOW_MODS ||= res('mods');
+	process.env.HOLLOW_HELPER ||= res('helper');
 }
 app.setName('Hollow Client');
 app.setPath('userData', at('window'));
@@ -35,13 +37,14 @@ const send = (type, data) => { if (win && !win.isDestroyed()) win.webContents.se
 /** What the window may know: everything but the keys of the accounts. */
 function view() {
 	const s = state.load();
-	return { n: changes, settings: s.settings, cafe: { ...state.cafe(), usual: state.usual() }, welcome: s.welcome, profiles: s.profiles.map(p => ({ ...p })), current: state.current()?.id || null, accounts: s.accounts.map(({ uuid, name, lent, until }) => ({ uuid, name, lent: Boolean(lent), until: until || 0 })), account: auth.account()?.uuid || null, way: way(), canSign: Boolean(auth.clientId()), launcher: Boolean(official.find()), guest: official.player(), update: news.update(), own: mods.ownGames() };
+	return { n: changes, settings: s.settings, cafe: { ...state.cafe(), usual: state.usual() }, welcome: s.welcome, profiles: s.profiles.map(p => ({ ...p })), current: state.current()?.id || null, accounts: s.accounts.map(({ uuid, name, lent, helper: h, until }) => ({ uuid, name, lent: Boolean(lent), helper: Boolean(h), until: until || 0 })), account: auth.account()?.uuid || null, way: way(), by: auth.by(), launcher: Boolean(official.find()), guest: official.player(), update: news.update(), own: mods.ownGames() };
 }
 
 /** Time has passed, or the player comes back from somewhere else: a sign-in may have run out, or the Minecraft Launcher is there now. */
 let seen = '';
 function lookAround() {
 	auth.giveBack();
+	auth.freshen();
 	const now = JSON.stringify([way(), official.player()]);
 	if (seen !== now && seen) { changes++; send('state', view()); }
 	seen = now;
@@ -153,21 +156,24 @@ const api = {
 	install: async id => { await games.install(need(id), { tell: q => send('job', q) }).finally(() => send('job', null)); games.soon(300); },
 
 	// ---- accounts
+	/** kind: helper (PortableMC and a code), or with an ID of Hollow's own browser or code. */
 	async signIn(kind) {
 		signing?.abort();
 		const mine = signing = new AbortController(), o = { signal: mine.signal, tell: q => send('sign', q) };
 		try {
-			const a = kind === 'code' ? await auth.device(c => send('sign', c), o) : await auth.browser(u => shell.openExternal(u), o);
+			const a = kind === 'helper' ? await auth.through(c => { shown = c; api.signPage(); send('sign', { code: c.code, url: c.url }); }, o) : kind === 'code' ? await auth.device(c => send('sign', c), o) : await auth.browser(u => shell.openExternal(u), o);
 			auth.keep(a);
-			win?.show();
-			win?.focus();
+			front();
+			games.soon();
 			return { name: a.name, uuid: a.uuid };
 		} finally {
-			if (signing === mine) signing = null;
+			if (signing === mine) signing = shown = null;
 			send('sign', null);
 		}
 	},
 	cancelSign() { signing?.abort(); },
+	/** The page of Microsoft, with the code filled in, and also ready to be pasted. */
+	signPage() { if (shown) { clipboard.writeText(shown.code); shell.openExternal(shown.page); } },
 	account(uuid) { const s = state.load(); if (s.accounts.some(a => a.uuid === uuid)) { s.account = uuid; state.save(); games.soon(); } },
 	forget: uuid => auth.forget(uuid),
 	skin: uuid => skin(uuid),
@@ -215,7 +221,17 @@ const api = {
 		else if (what === 'max') win.isMaximized() ? win.unmaximize() : win.maximize();
 	},
 };
-let signing = null;
+let signing = null, shown = null;
+
+/** Brings the window back in front of the browser. */
+function front() {
+	if (!win) return;
+	win.show();
+	// Windows lets nobody push into the foreground, but a window may be the topmost one for a moment
+	if (WIN) { win.setAlwaysOnTop(true); win.setAlwaysOnTop(false); }
+	app.focus({ steal: true });
+	win.focus();
+}
 
 function first() {
 	return { ...view(), platform: process.platform, version: app.getVersion(), memory: os.totalmem() / 1024 ** 3, auto: launch.autoMemory(), inside: mods.INSIDE, games: games?.list() || [], warm: games?.hint() || null, root, minecraft, dev: DEV };
@@ -260,6 +276,7 @@ app.on('before-quit', e => {
 	if (gone) return;
 	e.preventDefault();
 	state.flush();
+	helper.close();
 	games.close().finally(() => { gone = true; app.quit(); });
 });
 
@@ -296,5 +313,9 @@ app.whenReady().then(() => {
 		const ask = () => news.look().catch(() => {});
 		ask();
 		setInterval(ask, 6 * 3600_000);
+		// the key for the next start is there before anybody presses Play
+		helper.clean();
+		auth.freshen();
+		setInterval(auth.freshen, 1800_000);
 	}, 900);
 });

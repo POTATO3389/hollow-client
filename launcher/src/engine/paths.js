@@ -27,10 +27,10 @@ export function ensure(dir) {
 }
 
 /** Writes a file in one step, so that a crash never leaves half a file behind. */
-export function write(file, text) {
+export function write(file, text, mode = 0o666) {
 	ensure(path.dirname(file));
 	const tmp = `${file}.${process.pid}.tmp`;
-	fs.writeFileSync(tmp, text);
+	fs.writeFileSync(tmp, text, { mode });
 	for (let i = 0; ; i++) {
 		try {
 			fs.renameSync(tmp, file);

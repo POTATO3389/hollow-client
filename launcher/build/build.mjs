@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
+import { bring } from './helper.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), at = (...p) => path.join(root, ...p), release = process.argv.includes('--release'), t = performance.now();
 const game = at('..', 'client', 'src', 'main', 'resources', 'assets', 'hollowclient');
@@ -36,4 +37,6 @@ for (const d of fs.readdirSync(at('..', 'client')).filter(d => /^mc\d/.test(d)))
 	const libs = at('..', 'client', d, 'build', 'libs');
 	if (fs.existsSync(libs)) for (const f of fs.readdirSync(libs).filter(f => f.startsWith('hollow-client-mc') && f.endsWith(`-${version}.jar`))) { fs.copyFileSync(path.join(libs, f), at('assets', 'mods', f)); n++; }
 }
-console.log(`built in ${Math.round(performance.now() - t)} ms, with ${n} game files`);
+// for trying it out on this computer; a download gets the one for its system from pack.mjs
+const signs = await bring(`${process.platform}-${process.arch}`, at('assets', 'helper')).catch(e => { console.log(`PortableMC could not be downloaded: ${e.message}`); return false; });
+console.log(`built in ${Math.round(performance.now() - t)} ms, with ${n} game files${signs ? '' : ', without a way to sign in'}`);

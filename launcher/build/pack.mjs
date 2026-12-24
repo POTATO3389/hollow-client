@@ -2,6 +2,7 @@
  * Makes the downloads: node build/pack.mjs [win] [mac] [--open]
  *
  * Wants the zip files of Electron in ELECTRON (a folder), and for the Mac `rcodesign` in RCODESIGN or on the PATH.
+ * PortableMC is downloaded, unless it lies in HELPER already.
  * --open leaves the doors for tests open; never hand that out.
  */
 import { execFile, execFileSync } from 'node:child_process';
@@ -13,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createPackage } from '@electron/asar';
 import * as ResEdit from 'resedit';
+import { bring } from './helper.mjs';
 
 const ELECTRON = '45.8.2', NAME = 'Hollow Client', ID = 'dev.hollow.client';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), at = (...p) => path.join(root, ...p), out = at('out'), args = process.argv.slice(2), open = args.includes('--open');
@@ -26,7 +28,7 @@ process.on('exit', () => fs.rmSync(stage, { recursive: true, force: true }));
 fs.mkdirSync(out, { recursive: true });
 
 /** The program itself, and what lies next to it. */
-async function resources(dir) {
+async function resources(dir, system) {
 	const app = path.join(stage, 'app');
 	if (!fs.existsSync(app)) {
 		fs.mkdirSync(app);
@@ -38,6 +40,7 @@ async function resources(dir) {
 	fs.mkdirSync(path.join(dir, 'mods'), { recursive: true });
 	for (const f of fs.readdirSync(at('assets', 'mods')).filter(f => f.endsWith('.jar'))) fs.copyFileSync(at('assets', 'mods', f), path.join(dir, 'mods', f));
 	for (const f of ['hollow-boot.jar', 'icon.png', 'icon-128.png']) fs.copyFileSync(at('assets', f), path.join(dir, f));
+	await bring(system, path.join(dir, 'helper'));
 }
 
 function electron(system) {
@@ -86,7 +89,7 @@ async function windows() {
 	res.outputResource(pe);
 	fs.writeFileSync(exe, Buffer.from(pe.generate()));
 	fuses(exe);
-	await resources(path.join(dir, 'resources'));
+	await resources(path.join(dir, 'resources'), 'win32-x64');
 	if (open) { fs.rmSync(path.join(out, 'windows-open'), { recursive: true, force: true }); fs.cpSync(dir, path.join(out, 'windows-open'), { recursive: true }); return; }
 
 	const size = Math.round(Number(run('du', ['-sk', dir]).split('\t')[0])), setup = path.join(out, `Hollow-Client-${VERSION}-Setup.exe`);
@@ -134,7 +137,7 @@ async function mac(chip) {
 	fuses(path.join(frames, 'Electron Framework.framework', 'Versions', 'A', 'Electron Framework'));
 	fs.rmSync(path.join(inside, 'Resources', 'electron.icns'), { force: true });
 	fs.copyFileSync(at('assets', 'icons', 'icon.icns'), path.join(inside, 'Resources', 'icon.icns'));
-	await resources(path.join(inside, 'Resources'));
+	await resources(path.join(inside, 'Resources'), `darwin-${chip}`);
 	fs.copyFileSync(path.join(dir, 'LICENSE'), path.join(inside, 'Resources', 'LICENSE.electron.txt'));
 	fs.copyFileSync(path.join(dir, 'LICENSES.chromium.html'), path.join(inside, 'Resources', 'LICENSES.chromium.html'));
 	// signed without a name: Apple's chips start nothing that is not signed at all

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
+import * as helper from './helper.js';
 import { get, HttpError } from './net.js';
 import * as state from './state.js';
 
@@ -31,11 +32,14 @@ const XERR = {
 /** The ID Microsoft knows this launcher by: typed in, or published with the project once Mojang has approved it. */
 const known = () => { const s = state.load(); return s.settings.clientId.trim() || s.news?.clientId || ''; };
 
-/** The same, but nothing while Mojang does not approve it: then the Minecraft Launcher does the signing in. */
+/** The same, but nothing while Mojang does not approve it. */
 export function clientId() {
 	const { refused } = state.load(), id = known();
 	return refused?.id === id && Date.now() - refused.at < 86400_000 ? '' : id;
 }
+
+/** Who does the signing in here: own is Hollow itself, helper the PortableMC inside of it. Nothing: only the Minecraft Launcher can. */
+export const by = () => (clientId() ? 'own' : helper.here() ? 'helper' : '');
 
 async function form(url, fields) {
 	try {
@@ -49,6 +53,9 @@ async function form(url, fields) {
 		throw err;
 	}
 }
+
+/** Signs in with PortableMC. show({ code, url, page }) gets the code for the page of Microsoft; resolves with the finished account. */
+export const through = async (show, o) => dated(await helper.signIn(show, o));
 
 /** Signs in with the browser. open(url) shows the page; resolves with the finished account. */
 export async function browser(open, { signal, tell = () => {} } = {}) {
@@ -125,7 +132,7 @@ async function finish(client, ms, tell) {
 		if (e.status !== 403) throw e;
 		state.load().refused = { id: client, at: Date.now() };
 		state.save();
-		throw Object.assign(new SignInError('Mojang has not approved Hollow yet. Until then, the Minecraft Launcher signs you in.'), { code: 'NOTYET' });
+		throw Object.assign(new SignInError('Mojang has not approved this client ID yet.'), { code: 'NOTYET' });
 	}
 	if (state.load().refused) { state.load().refused = null; state.save(); }
 	const bearer = { authorization: `Bearer ${mc.access_token}` };
@@ -143,19 +150,28 @@ async function finish(client, ms, tell) {
 // The keys stay in memory; on disk they are sealed by the operating system, or not kept at all.
 const keys = new Map();
 
+function put(a) {
+	const s = state.load(), { refresh, token, ...open } = a, k = { refresh, token, until: a.until }, i = s.accounts.findIndex(x => x.uuid === a.uuid);
+	keys.set(a.uuid, k);
+	open.sealed = safe.ready() ? safe.seal(JSON.stringify(k)) : null;
+	s.accounts = i < 0 ? [...s.accounts, open] : s.accounts.with(i, open);
+	return open;
+}
+
+/** Somebody has signed in: from now on they play. */
 export function keep(a) {
-	const s = state.load(), { refresh, token, until, ...open } = a;
-	keys.set(a.uuid, { refresh, token, until });
-	open.sealed = safe.ready() ? safe.seal(JSON.stringify({ refresh, token, until })) : null;
-	s.accounts = [...s.accounts.filter(x => x.uuid !== a.uuid), open];
-	s.account = a.uuid;
+	const open = put(a);
+	state.load().account = a.uuid;
 	state.save();
 	return open;
 }
 
 /** A key that runs out while somebody plays would keep them from joining the next server. */
 const SPARE = 3600_000;
-const ends = token => { try { const { exp } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url')); if (exp > 0) return exp * 1000; } catch { /* it does not say */ } return Date.now() + 8 * SPARE; };
+/** When Minecraft stops taking a key. It says so itself. */
+export const ends = token => { try { const { exp } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url')); if (exp > 0) return exp * 1000; } catch { /* it does not say */ } return Date.now() + 8 * SPARE; };
+
+const dated = a => ({ ...a, until: ends(a.token) - 600_000 });
 
 /**
  * Keeps what the Minecraft Launcher has given to a game: the player's name and a key that is good for about a day. Until it
@@ -212,27 +228,57 @@ export function account() {
 /** The account stays in the list, unless its key cannot be renewed from here: then somebody else has to sign the player in. */
 const again = gone => { if (gone) drop(gone.uuid); return Object.assign(new SignInError('Your sign-in has run out.'), { code: 'SIGNIN' }); };
 
+/** The key of an account, out of memory or out of the system's safe. */
+function keyOf(a) {
+	if (!keys.has(a.uuid) && a.sealed && safe.ready()) try { keys.set(a.uuid, JSON.parse(safe.open(a.sealed))); } catch { /* sealed on another computer */ }
+	return keys.get(a.uuid);
+}
+
+const renewals = new Map();
+
+/** Gets a new key for an account that is signed in here. Never two at once: the second would come with a key that is used up. */
+function renew(a, k) {
+	if (!renewals.has(a.uuid)) renewals.set(a.uuid, (async () => {
+		const fresh = a.helper ? dated(await helper.renew(a, k, ends(k.token) > Date.now()))
+			: await finish(a.client, await form(TOKEN(), { client_id: a.client, grant_type: 'refresh_token', refresh_token: k.refresh, scope: SCOPE }), () => {});
+		// they may have signed out in the meantime
+		if (state.load().accounts.some(x => x.uuid === fresh.uuid && !x.lent)) { put(fresh); state.save(); }
+		return fresh;
+	})().finally(() => renewals.delete(a.uuid)));
+	return renewals.get(a.uuid);
+}
+
 /** The account with a key that is good for the next hours. Without a connection the old key stays: worlds of your own do not need a new one. */
 export async function player() {
 	const a = account();
 	if (!a) return null;
-	let k = keys.get(a.uuid);
-	if (!k && a.sealed && safe.ready()) {
-		try { k = JSON.parse(safe.open(a.sealed)); keys.set(a.uuid, k); } catch { /* sealed on another computer */ }
-	}
-	if (Date.now() < k?.until) return { name: a.name, uuid: a.uuid, xuid: a.xuid, token: k.token };
+	const k = keyOf(a), as = (x, token) => ({ name: x.name, uuid: x.uuid, xuid: x.xuid, token });
+	if (Date.now() < k?.until) return as(a, k.token);
 	if (!k || a.lent) throw again(a.lent && a);
-	let fresh;
 	try {
-		fresh = await finish(a.client, await form(TOKEN(), { client_id: a.client, grant_type: 'refresh_token', refresh_token: k.refresh, scope: SCOPE }), () => {});
+		const fresh = await renew(a, k);
+		return as(fresh, fresh.token);
 	} catch (e) {
-		if (e.code === 'invalid_grant' || e.code === 'interaction_required') throw again();
+		if (['SIGNIN', 'REFUSED', 'invalid_grant', 'interaction_required'].includes(e.code)) throw again();
 		if (e.code === 'NOTYET') throw again(a);
-		if (e instanceof SignInError || (e instanceof HttpError && e.status < 500)) throw e;
-		return { name: a.name, uuid: a.uuid, xuid: a.xuid, token: k.token };
+		if (e.code === 'NO' || e instanceof SignInError || (e instanceof HttpError && e.status < 500)) throw e;
+		return as(a, k.token);
 	}
-	keep(fresh);
-	return { name: fresh.name, uuid: fresh.uuid, xuid: fresh.xuid, token: fresh.token };
+}
+
+/** So long a key should be good for when somebody presses Play. They last a day. */
+const EARLY = 12 * SPARE;
+let rest = 0;
+
+/** Renews the key while nobody is waiting for it, so that Play does not have to. */
+export async function freshen() {
+	const a = account();
+	if (!a || a.lent || a.until - Date.now() > EARLY || Date.now() < rest) return;
+	const k = keyOf(a);
+	if (!k || k.until - Date.now() > EARLY) return;
+	rest = Date.now() + 20 * 60_000;
+	// if this does not work, the next Play says why
+	await renew(a, k).catch(() => {});
 }
 
 const PAGE = (title, text) => `<!doctype html><html lang="en"><meta charset="utf-8"><title>Hollow Client</title><style>html{height:100%;background:#0c0718 radial-gradient(60% 60% at 50% 45%,#2b1658,#0c0718)}body{height:100%;margin:0;display:grid;place-content:center;text-align:center;font:500 16px/1.5 Figtree,"Segoe UI",system-ui,sans-serif;color:#b9a8e0}h1{margin:0 0 6px;font:600 30px/1.2 "Chakra Petch","Segoe UI",system-ui,sans-serif;color:#f5eeff}i{display:block;width:22px;height:22px;margin:0 auto 26px;background:linear-gradient(135deg,#efe3ff,#a66bff 45%,#5b22c4);transform:rotate(45deg);box-shadow:0 0 42px #a66bff}</style><i></i><h1>${title}</h1><div>${text}</div></html>`;

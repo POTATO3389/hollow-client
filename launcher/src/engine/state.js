@@ -5,6 +5,8 @@ import { at, readJson, writeJson } from './paths.js';
 
 /** Where Potato's Cafe is, known from the start. The part inside of the game knows the same address. */
 export const CAFE = 'play.potato-smp.net';
+/** Two typing mistakes that older versions had built in. The cafe has never been there, and one day a stranger could be. */
+export const WRONG = ['play.potat-smp.net', 'play.potato-sm.net'];
 
 const DEFAULTS = {
 	v: 4,
@@ -13,7 +15,7 @@ const DEFAULTS = {
 		memory: 0,             // GB, 0 lets Hollow choose
 		args: '',
 		after: 'hide',         // what the launcher does while the game runs: hide, keep or close
-		way: 'auto',           // who signs the player in: auto (Hollow, once it may) or official (the Minecraft Launcher)
+		way: 'auto',           // who signs the player in: auto (Hollow) or official (the Minecraft Launcher)
 		stay: true,            // keeps the sign-in of the Minecraft Launcher until it runs out
 		share: true,           // worlds, packs and screenshots of the normal Minecraft folder
 		gpu: true,             // Windows laptops: ask for the fast graphics card
@@ -39,8 +41,9 @@ const listeners = new Set();
 export function load() {
 	if (state) return state;
 	const saved = readJson(file(), {});
-	// before 1.0.1 the address was missing, or a guess from the player's own server list; before 1.1.1 the usual one was saved, too
-	if (saved.v === 1 || (saved.v < 4 && saved.cafe?.address === 'play.potat-smp.net')) delete saved.cafe?.address;
+	// before 1.0.1 the address was missing, or a guess from the player's own server list
+	if (saved.v === 1 || WRONG.includes(saved.cafe?.address)) delete saved.cafe?.address;
+	if (WRONG.includes(saved.news?.cafe)) delete saved.news.cafe;
 	// before 1.1.0 the Minecraft Launcher had to start every game, and this was the usual choice
 	if (saved.v < 3 && saved.settings) saved.settings.way = 'auto';
 	state = { ...structuredClone(DEFAULTS), ...saved, v: DEFAULTS.v, settings: { ...DEFAULTS.settings, ...saved.settings }, cafe: { ...DEFAULTS.cafe, ...saved.cafe } };

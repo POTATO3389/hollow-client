@@ -66,19 +66,22 @@ export function servers(file) {
 	}
 }
 
-/** Puts a server at the top of the list, unless it is already in it. If it was there with another address, that entry changes. */
-export function addServer(file, name, ip, was = null) {
+/**
+ * Puts a server at the top of the list, unless it is already in it. was: addresses it had before; an entry with its name and one
+ * of those changes. add: without it, only such entries are put right.
+ */
+export function addServer(file, name, ip, was = [], add = true) {
 	let root = { servers: { t: 9, v: { of: 10, v: [] } } };
 	if (fs.existsSync(file)) root = parse(fs.readFileSync(file));
 	root.servers ||= { t: 9, v: { of: 10, v: [] } };
 	const list = root.servers.v, same = a => a.trim().toLowerCase().replace(/:25565$/, '');
-	const find = (a, called) => (a ? list.v.find(s => same(s.ip?.v || '') === same(a) && (!called || s.name?.v === called)) : null);
-	const here = find(ip), old = find(was, name);
-	if (here && (!old || old === here)) return false;
+	const is = (s, a) => Boolean(a) && same(s.ip?.v || '') === same(a), here = list.v.find(s => is(s, ip));
+	const old = list.v.filter(s => s !== here && s.name?.v === name && [was].flat().some(a => is(s, a)));
+	if (!old.length && (here || !add)) return false;
 	list.of = 10;
-	if (here) list.v.splice(list.v.indexOf(old), 1);
-	else if (old) old.ip.v = ip;
-	else list.v.unshift({ name: { t: 8, v: name }, ip: { t: 8, v: ip } });
+	if (!here && old.length) old.shift().ip.v = ip;
+	else if (!here) list.v.unshift({ name: { t: 8, v: name }, ip: { t: 8, v: ip } });
+	list.v = list.v.filter(s => !old.includes(s));
 	write(file, build(root));
 	return true;
 }

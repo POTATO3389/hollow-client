@@ -9,6 +9,8 @@ node_modules/
 /launcher/out/
 /launcher/electron/
 /launcher/assets/mods/
+/launcher/assets/helper/
+/launcher/helper/
 
 # made by editors and computers
 .idea/

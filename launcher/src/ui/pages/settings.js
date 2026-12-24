@@ -1,7 +1,7 @@
 import { S, app, ask, btn, call, dialog, field, fill, h, head, icon, iconBtn, on, seg, toggle, when } from '../dom.js';
 import { chime } from '../sound.js';
 import { memory } from './profiles.js';
-import { GUIDE, WHY, signIn, switchPlayer, withMicrosoft } from './sign.js';
+import { GUIDE, HELPER, WHY, signIn, switchPlayer, withMicrosoft } from './sign.js';
 
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const PARTS = [['launcher', 'gem', 'Launcher'], ['game', 'gamepad-2', 'Game'], ['speed', 'zap', 'Speed'], ['account', 'user-round', 'Accounts'], ['about', 'info', 'About']];
@@ -32,15 +32,16 @@ const DRAW = {
 	],
 	account: () => {
 		const line = (who, name, sub, ...acts) => h('div.item', who, h('div.mid', h('b', name), h('div.small.muted', sub)), acts), now = S.accounts.find(a => a.uuid === S.account);
-		const out = a => iconBtn('log-out', 'Sign out', async () => { if (await ask(`Sign ${a.name} out?`, a.lent ? 'The next start goes through the Minecraft Launcher again.' : 'You can sign in again at any time.', 'Sign out')) await call('forget', a.uuid); });
+		const out = a => iconBtn('log-out', 'Sign out', async () => { if (await ask(`Sign ${a.name} out?`, 'You can sign in again at any time.', 'Sign out')) await call('forget', a.uuid); });
 		return [
-			S.accounts.map(a => line(head(a.uuid), a.name, a.lent ? `Signed in by the Minecraft Launcher, until ${when(a.until)}` : 'Signed in with Microsoft', a !== now && btn('Use', null, () => call('account', a.uuid), { class: 'small' }), out(a))),
+			S.accounts.map(a => line(head(a.uuid), a.name, a.lent ? `Signed in by the Minecraft Launcher, until ${when(a.until)}` : `Signed in with Microsoft${a.helper ? ', through PortableMC' : ''}`, a !== now && btn('Use', null, () => call('account', a.uuid), { class: 'small' }), out(a))),
 			S.way === 'official' && line(S.guest ? head(S.guest.uuid) : icon('monitor'), S.guest?.name || 'Minecraft Launcher', 'Signs in with the next Play, with one click in the Minecraft Launcher'),
-			S.canSign ? opt(S.accounts.some(a => !a.lent) ? 'Another account' : 'Your Microsoft account', 'Your browser does the signing in. Hollow never sees the password, and the key it gets is locked away by your system.', btn('Sign in', 'log-in', () => signIn(), { class: 'small' }))
+			S.by ? opt(S.accounts.some(a => !a.lent) ? 'Another account' : 'Your Microsoft account', 'You sign in once, and Hollow keeps it going by itself. Only Microsoft sees your password, and your system locks the key away.', btn('Sign in', 'log-in', () => signIn(), { class: 'small' }))
 				: opt('How you sign in', `${WHY} Until then, the Minecraft Launcher does it, about once a day. Every other start is up to Hollow alone.`, !S.launcher ? btn('Get it', 'external-link', () => call('getLauncher'), { class: 'small' }) : now && btn('Somebody else', 'users', () => switchPlayer(now.name), { class: 'small' })),
-			S.canSign && S.launcher && opt('Who signs you in', 'If you would rather not sign in here, the Minecraft Launcher can do it, about once a day.', seg([['auto', 'Hollow'], ['official', 'Minecraft Launcher']], S.settings.way, v => set({ way: v }))),
-			S.launcher && sw('stay', 'Keep the sign-in of the Minecraft Launcher', 'Until it runs out, Hollow can start the game by itself. It is locked away by your system and never leaves this computer. If you switch this off, every start needs the click over there.'),
-			h('div.opt.tall', h('div', h('b', 'Client ID'), h('div.muted', 'Only for the makers of Hollow: once Mojang has approved an ID, everybody can sign in right here. ', h('a', { 'data-href': GUIDE }, 'How to get one'), '. To try it before everybody has it, enter it here.')),
+			S.by === 'helper' && opt('PortableMC', 'The small open-source launcher inside of Hollow that does the signing in. Mojang has to approve every launcher for that, and Hollow is not approved yet. Nothing else goes through it.', btn('Its page', 'external-link', () => call('browse', HELPER), { class: 'small' })),
+			S.by && S.launcher && opt('Who signs you in', 'If you would rather not sign in here, the Minecraft Launcher can do it, about once a day.', seg([['auto', 'Hollow'], ['official', 'Minecraft Launcher']], S.settings.way, v => set({ way: v }))),
+			S.launcher && (S.way === 'official' || S.settings.way === 'official' || S.accounts.some(a => a.lent)) && sw('stay', 'Keep the sign-in of the Minecraft Launcher', 'Until it runs out, Hollow can start the game by itself. It is locked away by your system and never leaves this computer. If you switch this off, every start needs the click over there.'),
+			h('div.opt.tall', h('div', h('b', 'Client ID'), h('div.muted', 'Only for the makers of Hollow: once Mojang has approved an ID for Hollow, PortableMC is not needed any more. ', h('a', { 'data-href': GUIDE }, 'How to get one'), '. To try it before everybody has it, enter it here.')),
 				h('div.row', field('key-round', '00000000-0000-0000-0000-000000000000', S.settings.clientId, v => { v = v.trim(); if (!v || ID.test(v)) set({ clientId: v }); }, { small: true, wait: 400 }), btn('Try it', 'log-in', () => ID.test(S.settings.clientId) && withMicrosoft()))),
 		];
 	},
@@ -64,7 +65,7 @@ export default function settings(scope, what) {
 	const side = h('aside'), box = h('div.set');
 	const draw = () => { fill(side, PARTS.map(([id, ic, label]) => h('button', { class: id === part ? 'on' : '', onclick: () => { part = id; app.patch(id); draw(); } }, icon(ic), label))); fill(box, DRAW[part]()); };
 	draw();
-	const people = () => JSON.stringify([S.way, S.account, S.accounts, S.canSign, S.launcher]);
+	const people = () => JSON.stringify([S.way, S.account, S.accounts, S.by, S.launcher, S.settings.way]);
 	let before = people();
 	on('state', () => { if (part === 'account' && before !== people()) draw(); before = people(); }, scope);
 	return h('div.sheet', h('header', h('h1', 'Settings')), h('div.settings', side, box));

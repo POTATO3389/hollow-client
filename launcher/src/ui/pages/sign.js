@@ -1,49 +1,53 @@
-import { S, app, btn, call, dialog, h, icon, on, profile, raw, tile, toast } from '../dom.js';
+import { S, app, btn, call, dialog, fill, h, icon, on, profile, raw, tile, toast } from '../dom.js';
 
-export const GUIDE = 'https://github.com/POTATO3389/hollow-client/blob/main/BUILDING.md#signing-in-without-the-minecraft-launcher';
+export const GUIDE = 'https://github.com/POTATO3389/hollow-client/blob/main/BUILDING.md#an-id-of-hollows-own';
+export const HELPER = 'https://github.com/theorzr/portablemc';
 
-/** Everything around signing in: with Microsoft as soon as Hollow may do that, through the Minecraft Launcher until then. */
-export function signIn(why) {
-	return S.canSign ? withMicrosoft(why) : throughLauncher();
-}
+/** Signing in, once. The Minecraft Launcher only does it where nothing else works, or for those who want that. */
+export const signIn = (why, now) => (S.by ? withMicrosoft(why, S.by, now) : throughLauncher());
 
-/** The settings use this too, to try an ID that Mojang has not approved yet. */
-export function withMicrosoft(why) {
-	return dialog('Sign in with Microsoft', close => {
-		const scope = [], text = h('p', `${why ? `${why} ` : ''}Your browser opens a page from Microsoft. Hollow never sees your password.`), code = h('div'), other = h('p.small.muted'), body = h('div.body', { style: { width: '460px' } }, text, code, other), foot = h('footer');
-		let busy = false;
+export const NAMED = 'The page of Microsoft will say PortableMC. That is right: it is the small open-source launcher inside of Hollow that does the signing in. Only Microsoft sees your password.';
+
+/**
+ * by: helper is PortableMC, with a code; own is an ID of Hollow's own, and the settings use that to try one that Mojang has
+ * not approved yet. now: everything is said already, so the browser opens at once.
+ */
+export function withMicrosoft(why, by = 'own', now = false) {
+	const scope = [], helper = by === 'helper';
+	let busy = false;
+	return dialog('Sign in once', close => {
+		const body = h('div.body', { style: { width: '480px' } }), foot = h('footer'), first = helper ? 'helper' : 'browser';
+		const other = async () => { await call('settings', { way: 'official' }); close(true); };
+		const box = (say, code, ...more) => h('div.panel', { style: { padding: '18px', margin: '14px 0 4px', textAlign: 'center' } }, h('div.small.muted', say), h('div.d', { style: { fontSize: '34px', letterSpacing: '.12em', userSelect: 'text', margin: '4px 0 12px' } }, code), h('div.row', { style: { justifyContent: 'center' } }, more));
 		on('sign', q => {
 			// a word that comes late must not cover the answer
-			if (!busy) return;
-			if (q?.text) text.textContent = q.text === 'Waiting for your browser' ? 'Your browser is open. Sign in there, then come back.' : `${q.text} …`;
-			if (q?.code) code.replaceChildren(h('div.panel', { style: { padding: '18px', margin: '14px 0 4px', textAlign: 'center' } }, h('div.small.muted', 'Open ', h('a', { 'data-href': q.url }, q.url.replace('https://', '')), ' and type in'), h('div.d', { style: { fontSize: '34px', letterSpacing: '.12em', userSelect: 'text', margin: '4px 0 12px' } }, q.code), h('div.row', { style: { justifyContent: 'center' } }, btn('Copy it and open the page', 'copy', async () => { await navigator.clipboard.writeText(q.code).catch(() => {}); await call('browse', q.url); }, { class: 'small' }))));
+			if (!busy || !q) return;
+			if (q.code && helper) fill(body, h('p', 'Your browser is open. Sign in there and agree to PortableMC. Then Hollow goes on by itself.'), box('If the page wants a code, it is this one. It is copied already:', q.code, btn('Open the page again', 'external-link', () => call('signPage'), { class: 'small' })));
+			else if (q.code) fill(body, h('p', 'You can do this on your phone, too. Hollow never sees your password.'), box(['Open ', h('a', { 'data-href': q.url }, q.url.replace('https://', '')), ' and type in'], q.code, btn('Copy it and open the page', 'copy', async () => { await navigator.clipboard.writeText(q.code).catch(() => {}); await call('browse', q.url); }, { class: 'small' })));
+			else if (q.text) fill(body, h('p', q.text === 'Waiting for your browser' ? 'Your browser is open. Sign in there, then come back.' : `${q.text} …`));
 		}, scope);
 		const go = async kind => {
 			busy = true;
-			other.hidden = true;
-			if (kind === 'code') text.textContent = 'You can do this on your phone, too. Hollow never sees your password.';
-			foot.replaceChildren(btn('Cancel', null, () => { call('cancelSign'); close(); }));
+			fill(body, h('p', 'Asking Microsoft …'));
+			fill(foot, btn('Cancel', null, () => close()));
 			try {
 				const a = await raw('signIn', kind);
+				busy = false;
 				toast(`Hi ${a.name}!`);
 				close(a);
 			} catch (e) {
 				busy = false;
-				code.replaceChildren();
-				text.textContent = e.message === 'Cancelled' ? 'You stopped before it was done. Nothing has changed.' : e.message;
-				if (e.code === 'NOTYET' && S.launcher) foot.replaceChildren(btn('Go on with the Minecraft Launcher', 'arrow-right', () => close(true), { primary: true, class: 'small' }));
-				else start('Try again');
+				start(e.message === 'Cancelled' ? 'You stopped before it was done. Nothing has changed.' : e.message, S.launcher && ['REFUSED', 'NOTYET'].includes(e.code));
 			}
 		};
-		const start = label => {
-			other.hidden = !S.launcher;
-			foot.replaceChildren(btn('With a code instead', 'key-round', () => go('code')), btn(label, 'external-link', () => go('browser'), { primary: true, class: 'small' }));
+		const start = (problem, stuck) => {
+			fill(body, problem ? h('p', problem) : [h('p', `${why ? `${why} ` : ''}Sign in with Microsoft once. From then on, Play starts Minecraft, and no other launcher opens.`), h('p.muted', helper ? NAMED : 'Your browser opens a page from Microsoft. Hollow never sees your password.')],
+				S.launcher && !stuck && h('p.small.muted', 'Rather not here? ', h('a', { onclick: other }, 'Let the Minecraft Launcher sign you in'), ' instead, about once a day.'));
+			fill(foot, !helper && btn('With a code instead', 'key-round', () => go('code')), btn(problem ? 'Try again' : 'Sign in with Microsoft', problem ? 'refresh-cw' : 'external-link', () => go(first), { primary: !stuck, class: 'small' }), stuck && btn('Use the Minecraft Launcher', 'arrow-right', other, { primary: true, class: 'small' }));
 		};
-		other.append('Rather not here? ', h('a', { onclick: async () => { await call('settings', { way: 'official' }); close(true); } }, 'Let the Minecraft Launcher sign you in'), ' instead, about once a day.');
-		start('Open the browser');
-		app.signDone = () => scope.forEach(f => f());
+		now ? go(first) : start();
 		return [body, foot];
-	}).finally(() => app.signDone?.());
+	}).finally(() => { scope.forEach(f => f()); if (busy) call('cancelSign'); });
 }
 
 export const WHY = 'Mojang has to approve every launcher before it may sign people in, and Hollow is not approved yet.';
@@ -51,7 +55,7 @@ export const WHY = 'Mojang has to approve every launcher before it may sign peop
 /** The bar of the Minecraft Launcher, drawn so that everybody finds the button. */
 export const picture = (p = profile()) => h('div.there', { 'aria-hidden': 'true' }, h('div.inst', tile(p || { icon: 'gem' }), h('div', h('b.cut', `Hollow: ${p?.name || S.cafe.name}`), h('div.cut', `hollow-${p?.id || 'potato-s-cafe'}`)), icon('chevron-down')), h('div.green', 'PLAY', icon('mouse-pointer-2')));
 
-/** Until then the Minecraft Launcher does it. Resolves with true once it can. */
+/** Nothing in Hollow can sign anybody in on this computer, so the Minecraft Launcher does it. Resolves with true once it can. */
 function throughLauncher() {
 	if (S.launcher) return dialog('The Minecraft Launcher signs you in', close => [
 		h('div.body', { style: { width: '540px' } }, h('p', `${WHY} So about once a day, Play opens the Minecraft Launcher, and you press Play there, too:`), picture(), h('p', 'After that, Hollow starts Minecraft by itself.')),
@@ -64,7 +68,7 @@ function throughLauncher() {
 }
 
 /** Play was pressed and nobody is signed in: the one click in the Minecraft Launcher. Goes away by itself once it is done. */
-export function overThere(p, open) {
+export function overThere(p, open, start) {
 	const scope = [];
 	return dialog('One click over there', close => {
 		on('game', g => { if (g.profile === p.id && g.state !== 'handed') close(true); }, scope);
@@ -73,7 +77,8 @@ export function overThere(p, open) {
 				h('p', open ? `The Minecraft Launcher was open already. Choose “Hollow: ${p.name}” at the bottom there and press Play:` : `The Minecraft Launcher is opening. If it says “Hollow: ${p.name}” at the bottom, press Play there. If not, choose it first.`),
 				picture(p),
 				h('p', S.settings.stay ? 'That signs you in. From then on, Play here starts Minecraft straight away, until the sign-in runs out after about a day.' : 'That signs you in for this one start. Hollow does not keep it, because you have switched that off in the settings.'),
-				h('p.small.muted', 'It may warn you that this installation is modified. That is Hollow, so you can go on.')),
+				h('p.small.muted', 'It may warn you that this installation is modified. That is Hollow, so you can go on.'),
+				S.by && h('p.small.muted', 'You can also ', h('a', { onclick: async () => { await call('stop', p.id); await call('settings', { way: 'auto' }); close(); start(p.id); } }, 'sign in here'), ' once, and then never go over there again.')),
 			h('footer', btn('Cancel', null, () => { call('stop', p.id); close(); }), btn('Open it again', 'external-link', () => call('openLauncher'))),
 		];
 	}).finally(() => scope.forEach(f => f()));

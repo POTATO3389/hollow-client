@@ -9,12 +9,11 @@ A purple Minecraft launcher for Windows and Mac, with its own client inside of t
 
 | Your computer | File |
 | --- | --- |
-| Windows 10 or 11 | [Hollow-Client-1.1.1-Setup.exe](https://github.com/POTATO3389/hollow-client/raw/main/downloads/Hollow-Client-1.1.1-Setup.exe) |
-| Mac with an M1 chip or newer | [Hollow-Client-1.1.1-Mac-Apple-silicon.tar.xz](https://github.com/POTATO3389/hollow-client/raw/main/downloads/Hollow-Client-1.1.1-Mac-Apple-silicon.tar.xz) |
-| Older Mac with an Intel chip | [Hollow-Client-1.1.1-Mac-Intel.tar.xz](https://github.com/POTATO3389/hollow-client/raw/main/downloads/Hollow-Client-1.1.1-Mac-Intel.tar.xz) |
+| Windows 10 or 11 | [Hollow-Client-1.2.0-Setup.exe](https://github.com/POTATO3389/hollow-client/raw/main/downloads/Hollow-Client-1.2.0-Setup.exe) |
+| Mac with an M1 chip or newer | [Hollow-Client-1.2.0-Mac-Apple-silicon.tar.xz](https://github.com/POTATO3389/hollow-client/raw/main/downloads/Hollow-Client-1.2.0-Mac-Apple-silicon.tar.xz) |
+| Older Mac with an Intel chip | [Hollow-Client-1.2.0-Mac-Intel.tar.xz](https://github.com/POTATO3389/hollow-client/raw/main/downloads/Hollow-Client-1.2.0-Mac-Intel.tar.xz) |
 
-You need Minecraft: Java Edition and, for [signing in](#play), the official
-[Minecraft Launcher](https://www.minecraft.net/download). A Mac needs macOS 13 or newer.
+You only need Minecraft: Java Edition. Hollow brings everything else. A Mac needs macOS 13 or newer.
 
 **The first time you open it,** your computer may warn you, because Hollow is not signed with a paid certificate.
 
@@ -28,16 +27,19 @@ Hollow is brand new, and most of it has only been tried in tests so far. If some
 
 ## Play
 
-Press **Play**, and Hollow starts Minecraft.
+Press **Play**, and Hollow starts Minecraft. You do not need the official Minecraft Launcher.
 
-**About once a day it needs one more click.** Mojang has to approve every launcher before it may sign people in, and Hollow is
-not approved yet. So when you are not signed in, Hollow opens the official Minecraft Launcher, and you press **Play** there, too,
-next to “Hollow: …” with the name of your profile. That signs you in, and until it runs out, Hollow starts Minecraft without the
-other launcher.
+**The first time, you sign in.** Your browser opens a page from Microsoft, with a short code filled in already. Sign in with the
+account that owns Minecraft, and agree. Then Hollow goes on by itself. It also keeps you signed in, so from then on, Play is one
+click.
 
-Hollow keeps this sign-in on your computer, locked by your system. It never sees your password. Under **Settings → Accounts** you
-can sign out or switch this off. After an update, a Mac may ask whether Hollow Client may use “Hollow Client Safe Storage”: that is
-the lock, so choose **Always Allow**.
+**That page says PortableMC,** and this is right. Mojang has to approve every launcher before it may sign people in, and Hollow
+is not approved yet. [PortableMC](https://github.com/theorzr/portablemc) is a small open-source launcher that can already do it.
+Hollow has it inside, just as its author has published it, and only for this part.
+
+Only Microsoft sees your password. The key for your account stays on your computer, locked by your system. Under
+**Settings → Accounts** you can sign out, or let the official Minecraft Launcher sign you in instead, about once a day. After an
+update, a Mac may ask whether Hollow Client may use “Hollow Client Safe Storage”: that is the lock, so choose **Always Allow**.
 
 ## The launcher
 

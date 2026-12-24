@@ -11,13 +11,13 @@ const GB = 1024 ** 3;
 const BUSY = ['preparing', 'starting', 'ready'];
 
 /**
- * How the next start goes. direct: somebody is signed in, Hollow starts the game. sign: they have to sign in here first.
- * official: the Minecraft Launcher signs them in, with one click over there. none: there is nothing to sign in with.
+ * How the next start goes. direct: somebody is signed in, Hollow starts the game. sign: they sign in here first, once.
+ * official: they want the Minecraft Launcher to do that, with one click over there. none: there is nothing to sign in with.
  */
 export function way() {
 	if (auth.account()) return 'direct';
 	const other = Boolean(official.find());
-	if (auth.clientId() && !(other && state.load().settings.way === 'official')) return 'sign';
+	if (auth.by() && !(other && state.load().settings.way === 'official')) return 'sign';
 	return other ? 'official' : 'none';
 }
 
